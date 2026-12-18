@@ -1,0 +1,82 @@
+// Tauri implementations of the ports in `ports.ts`.
+
+import { invoke } from "@tauri-apps/api/core";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { ask, confirm, message, open, save } from "@tauri-apps/plugin-dialog";
+
+import type {
+  DirEntry,
+  FileContents,
+  FileList,
+  Manifest,
+  RestoredSession,
+  SearchQuery,
+  SearchResults,
+} from "../core/types";
+import type { Backend, Dialogs, WindowPort } from "../ports";
+
+export const tauriBackend: Backend = {
+  restoreSession: () => invoke<RestoredSession>("restore_session"),
+  saveBuffer: (id, contents) => invoke("save_buffer", { id, contents }),
+  saveManifest: (manifest: Manifest) => invoke("save_manifest", { manifest }),
+  readFile: (path) => invoke<FileContents>("read_file", { path }),
+  writeFile: (path, contents) =>
+    invoke<{ modified: number | null }>("write_file", { path, contents }),
+  statFiles: (paths) => invoke<(number | null)[]>("stat_files", { paths }),
+  isDirectory: (path) => invoke<boolean>("is_directory", { path }),
+  listDir: (path) => invoke<DirEntry[]>("list_dir", { path }),
+  listFiles: (root) => invoke<FileList>("list_files", { root }),
+  searchFiles: (root, query: SearchQuery) => invoke<SearchResults>("search_files", { root, query }),
+  settingsPath: () => invoke<string>("settings_path"),
+  takeLaunchPaths: () => invoke<string[]>("take_launch_paths"),
+  revealInFileManager: (path) => invoke("reveal_in_file_manager", { path }),
+  windowFlushed: () => invoke("window_flushed"),
+  newWindow: () => invoke("new_window"),
+  closeWindow: () => invoke("close_window"),
+  reopenClosedWindow: () => invoke("reopen_closed_window"),
+  openFolder: (folder, replaceBlank) => invoke("open_folder", { folder, replaceBlank }),
+  closeFolder: () => invoke("close_folder"),
+};
+
+export const tauriDialogs: Dialogs = {
+  async pickFilesToOpen() {
+    const picked = await open({ multiple: true, directory: false });
+    if (picked === null) return [];
+    return Array.isArray(picked) ? picked : [picked];
+  },
+
+  pickFolder: () => open({ multiple: false, directory: true }),
+
+  pickSavePath: (defaultPath) => save(defaultPath === null ? {} : { defaultPath }),
+
+  confirmDiscard: (title) =>
+    confirm(`"${title}" has unsaved changes. Close it and discard them?`, {
+      title: "Discard changes?",
+      kind: "warning",
+      okLabel: "Discard",
+      cancelLabel: "Cancel",
+    }),
+
+  confirmReload: (title) =>
+    ask(
+      `"${title}" was changed by another program, and you have unsaved changes.\n\nReload it and lose your changes, or keep your version?`,
+      {
+        title: "File changed on disk",
+        kind: "warning",
+        okLabel: "Reload",
+        cancelLabel: "Keep Mine",
+      },
+    ),
+
+  async showError(text) {
+    await message(text, { title: "Jot", kind: "error" });
+  },
+};
+
+export const tauriWindow: WindowPort = {
+  setTitle(title) {
+    getCurrentWindow()
+      .setTitle(title)
+      .catch((error: unknown) => console.warn("cannot set window title", error));
+  },
+};

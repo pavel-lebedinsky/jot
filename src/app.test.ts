@@ -1,0 +1,389 @@
+import { beforeEach, describe, expect, it } from "vitest";
+
+import { App } from "./app";
+import type { TabView } from "./ports";
+import { FakeBackend, FakeEditor, fakeDialogs, type FakeDialogs } from "./testing/fakes";
+
+describe("App", () => {
+  let backend: FakeBackend;
+  let editor: FakeEditor;
+  let dialogs: FakeDialogs;
+  let rendered: { tabs: TabView[]; activeId: string | null };
+  let title: string;
+  let app: App;
+
+  beforeEach(() => {
+    backend = new FakeBackend();
+    editor = new FakeEditor();
+    dialogs = fakeDialogs();
+    rendered = { tabs: [], activeId: null };
+    title = "";
+    let next = 0;
+    app = new App(
+      {
+        backend,
+        dialogs,
+        editor,
+        tabBar: { render: (tabs, activeId) => (rendered = { tabs, activeId }) },
+        statusBar: { render: () => {} },
+        window: { setTitle: (t) => (title = t) },
+      },
+      { persistDelayMs: 50, newId: () => `new${++next}` },
+    );
+    editor.onChange = (id) => app.onTextChanged(id);
+  });
+
+  const titles = () =>
+    rendered.tabs.map(
+      (tab) => `${tab.title}${tab.dirty ? "*" : ""}${tab.deleted ? " (deleted)" : ""}`,
+    );
+  const activeId = () => rendered.activeId ?? "";
+
+  /** Starts with the given files open, the last one active. */
+  async function startWith(...paths: string[]): Promise<void> {
+    for (const path of paths) backend.touch(path, `contents of ${path}`);
+    await app.start();
+    for (const path of paths) await app.openPath(path);
+  }
+
+  describe("start", () => {
+    it("opens one Untitled tab when there is no session", async () => {
+      await app.start();
+      expect(titles()).toEqual(["Untitled"]);
+      expect(editor.shown).toBe("new1");
+    });
+
+    it("restores tabs, unsaved text, the active tab and the workspace", async () => {
+      const workspace = {
+        folder: "/p",
+        sidebarVisible: true,
+        sidebarView: "search" as const,
+        sidebarWidth: 300,
+      };
+      backend.session = {
+        activeTabId: "b",
+        workspace,
+        tabs: [
+          {
+            id: "a",
+            path: "/p/a.txt",
+            content: "A",
+            dirty: false,
+            selection: null,
+            scrollAnchor: null,
+            diskModified: 5,
+          },
+          {
+            id: "b",
+            path: null,
+            content: "draft",
+            dirty: true,
+            selection: null,
+            scrollAnchor: null,
+            diskModified: null,
+          },
+        ],
+      };
+      expect(await app.start()).toEqual(workspace);
+      expect(titles()).toEqual(["a.txt", "Untitled*"]);
+      expect(activeId()).toBe("b");
+      expect(editor.getText("b")).toBe("draft");
+      expect(editor.fileNames.get("a")).toBe("a.txt");
+      expect(title).toBe("• Untitled — p — Jot");
+    });
+  });
+
+  describe("session persistence", () => {
+    it("saves unsaved text, view state and workspace", async () => {
+      await app.start();
+      editor.type("new1", "hello");
+      app.updateWorkspace({ folder: "/project", sidebarVisible: true });
+      await app.flush();
+
+      expect(backend.buffers.get("new1")).toBe("hello");
+      expect(backend.lastManifest).toMatchObject({
+        activeTabId: "new1",
+        workspace: { folder: "/project", sidebarVisible: true, sidebarView: "files" },
+        tabs: [
+          {
+            id: "new1",
+            path: null,
+            dirty: true,
+            selection: { anchor: 0, head: 0 },
+            scrollAnchor: 0,
+            diskModified: null,
+          },
+        ],
+      });
+    });
+
+    it("keeps each tab's cursor and scroll position across a restart", async () => {
+      const view = { selection: { anchor: 120, head: 125 }, scrollAnchor: 80 };
+      backend.session.tabs = [
+        { id: "a", path: "/p/a.txt", content: "x", dirty: false, diskModified: 1, ...view },
+      ];
+      await app.start();
+      expect(editor.views.get("a")).toEqual(view);
+
+      app.onViewChanged();
+      await app.flush();
+      expect(backend.lastManifest?.tabs[0]).toMatchObject(view);
+    });
+
+    it("closing before start never overwrites the previous session", async () => {
+      await app.flush();
+      expect(backend.manifests).toEqual([]);
+    });
+  });
+
+  describe("open", () => {
+    it("opens files from the dialog, replacing a blank Untitled tab", async () => {
+      backend.touch("/p/a.txt", "A");
+      backend.touch("/p/b.txt", "B");
+      dialogs.pickFilesToOpen.mockResolvedValue(["/p/a.txt", "/p/b.txt"]);
+      await app.start();
+
+      await app.openFiles();
+
+      expect(titles()).toEqual(["a.txt", "b.txt"]);
+      expect(editor.getText(activeId())).toBe("B");
+    });
+
+    it("keeps an Untitled tab that has text", async () => {
+      backend.touch("/p/a.txt", "A");
+      await app.start();
+      editor.type("new1", "keep me");
+      await app.openPath("/p/a.txt");
+      expect(titles()).toEqual(["Untitled*", "a.txt"]);
+    });
+
+    it("switches to a file that is already open", async () => {
+      await startWith("/p/a.txt");
+      app.newTab();
+      await app.openPath("/p/a.txt");
+      expect(titles()).toEqual(["a.txt", "Untitled"]);
+      expect(activeId()).toBe(rendered.tabs[0]?.id);
+    });
+
+    it("selects a location, e.g. a search result", async () => {
+      await startWith("/p/a.txt");
+      await app.openPath("/p/a.txt", { line: 3, column: 4, length: 2 });
+      expect(editor.revealed).toEqual([[activeId(), { line: 3, column: 4, length: 2 }]]);
+    });
+
+    it("reports files that cannot be read", async () => {
+      await app.start();
+      await app.openPath("/missing.txt");
+      expect(dialogs.showError).toHaveBeenCalledWith("/missing.txt: not found");
+      expect(titles()).toEqual(["Untitled"]);
+    });
+  });
+
+  describe("save", () => {
+    it("writes the file, marks the tab clean and notifies listeners", async () => {
+      const saved: string[] = [];
+      app.onFileSaved((path) => saved.push(path));
+      await startWith("/p/a.txt");
+      editor.type(activeId(), "A2");
+      expect(titles()).toEqual(["a.txt*"]);
+
+      expect(await app.save()).toBe(true);
+      expect(backend.files.get("/p/a.txt")?.content).toBe("A2");
+      expect(titles()).toEqual(["a.txt"]);
+      expect(saved).toEqual(["/p/a.txt"]);
+    });
+
+    it("asks for a path for Untitled tabs and adopts it", async () => {
+      dialogs.pickSavePath.mockResolvedValue("/p/new.md");
+      await app.start();
+      editor.type("new1", "# hi");
+
+      await app.save();
+
+      expect(backend.files.get("/p/new.md")?.content).toBe("# hi");
+      expect(titles()).toEqual(["new.md"]);
+      expect(editor.fileNames.get("new1")).toBe("new.md");
+    });
+
+    it("does nothing when the save dialog is cancelled", async () => {
+      await app.start();
+      editor.type("new1", "x");
+      expect(await app.save()).toBe(false);
+      expect(titles()).toEqual(["Untitled*"]);
+    });
+
+    it("keeps the tab dirty if it changed while saving", async () => {
+      await startWith("/p/a.txt");
+      const id = activeId();
+      editor.type(id, "first");
+      const write = backend.writeFile.bind(backend);
+      backend.writeFile = (path, contents) => {
+        editor.type(id, "typed during save");
+        return write(path, contents);
+      };
+      await app.save();
+      expect(titles()).toEqual(["a.txt*"]);
+    });
+
+    it("save all writes every dirty file that has a path", async () => {
+      await startWith("/p/a.txt", "/p/b.txt", "/p/c.txt");
+      const [a, , c] = rendered.tabs.map((tab) => tab.id);
+      editor.type(a ?? "", "A!");
+      editor.type(c ?? "", "C!");
+      app.newTab();
+      editor.type(activeId(), "untitled stays unsaved");
+
+      await app.saveAll();
+
+      expect(backend.files.get("/p/a.txt")?.content).toBe("A!");
+      expect(backend.files.get("/p/c.txt")?.content).toBe("C!");
+      expect(titles()).toEqual(["a.txt", "b.txt", "c.txt", "Untitled*"]);
+      expect(dialogs.pickSavePath).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("changes on disk", () => {
+    it("reloads a clean tab when its file changes", async () => {
+      await startWith("/p/a.txt");
+      backend.touch("/p/a.txt", "changed elsewhere");
+
+      await app.checkDisk();
+
+      expect(editor.getText(activeId())).toBe("changed elsewhere");
+      expect(titles()).toEqual(["a.txt"]);
+      expect(dialogs.confirmReload).not.toHaveBeenCalled();
+    });
+
+    it("ignores a touch that did not change the text", async () => {
+      await startWith("/p/a.txt");
+      backend.touch("/p/a.txt", "contents of /p/a.txt");
+      await app.checkDisk();
+      expect(editor.replaceText).not.toHaveBeenCalled();
+    });
+
+    it("asks before replacing unsaved changes, and can reload", async () => {
+      await startWith("/p/a.txt");
+      editor.type(activeId(), "my edit");
+      backend.touch("/p/a.txt", "their edit");
+      dialogs.confirmReload.mockResolvedValue(true);
+
+      await app.checkDisk();
+
+      expect(dialogs.confirmReload).toHaveBeenCalledWith("a.txt");
+      expect(editor.getText(activeId())).toBe("their edit");
+      expect(titles()).toEqual(["a.txt"]);
+    });
+
+    it("can keep the user's version, and does not ask again", async () => {
+      await startWith("/p/a.txt");
+      editor.type(activeId(), "my edit");
+      backend.touch("/p/a.txt", "their edit");
+      dialogs.confirmReload.mockResolvedValue(false);
+
+      await app.checkDisk();
+      await app.checkDisk();
+
+      expect(dialogs.confirmReload).toHaveBeenCalledOnce();
+      expect(editor.getText(activeId())).toBe("my edit");
+      expect(titles()).toEqual(["a.txt*"]);
+    });
+
+    it("keeps a deleted file's text as unsaved changes", async () => {
+      await startWith("/p/a.txt");
+      backend.remove("/p/a.txt");
+
+      await app.checkDisk();
+      await app.flush();
+
+      expect(titles()).toEqual(["a.txt* (deleted)"]);
+      expect(backend.buffers.get(activeId())).toBe("contents of /p/a.txt");
+    });
+
+    it("clears the deleted state when the same file comes back", async () => {
+      await startWith("/p/a.txt");
+      backend.remove("/p/a.txt");
+      await app.checkDisk();
+      backend.touch("/p/a.txt", "contents of /p/a.txt");
+
+      await app.checkDisk();
+
+      expect(titles()).toEqual(["a.txt"]);
+      expect(dialogs.confirmReload).not.toHaveBeenCalled();
+    });
+
+    it("does not report a file Jot itself just saved", async () => {
+      await startWith("/p/a.txt");
+      editor.type(activeId(), "mine");
+      await app.save();
+      await app.checkDisk();
+      expect(editor.replaceText).not.toHaveBeenCalled();
+      expect(titles()).toEqual(["a.txt"]);
+    });
+  });
+
+  describe("close", () => {
+    it("asks before discarding unsaved changes", async () => {
+      await app.start();
+      editor.type("new1", "precious");
+      dialogs.confirmDiscard.mockResolvedValue(false);
+
+      await app.closeTab();
+      expect(titles()).toEqual(["Untitled*"]);
+
+      dialogs.confirmDiscard.mockResolvedValue(true);
+      await app.closeTab();
+      expect(titles()).toEqual(["Untitled"]);
+      expect(editor.getText(activeId())).toBe("");
+    });
+
+    it("closes clean tabs without asking", async () => {
+      await app.start();
+      app.newTab();
+      await app.closeTab();
+      expect(dialogs.confirmDiscard).not.toHaveBeenCalled();
+      expect(rendered.tabs).toHaveLength(1);
+    });
+  });
+
+  describe("window", () => {
+    it("is blank with only an empty Untitled tab and no folder", async () => {
+      await app.start();
+      expect(app.isBlank).toBe(true);
+      editor.type("new1", "x");
+      expect(app.isBlank).toBe(false);
+    });
+
+    it("is not blank with a folder or a file", async () => {
+      await app.start();
+      app.updateWorkspace({ folder: "/p" });
+      expect(app.isBlank).toBe(false);
+
+      app.updateWorkspace({ folder: null });
+      backend.touch("/p/a.txt", "A");
+      await app.openPath("/p/a.txt");
+      expect(app.isBlank).toBe(false);
+    });
+
+    it("names the folder in the window title", async () => {
+      backend.session.workspace = {
+        folder: "/work/jot",
+        sidebarVisible: true,
+        sidebarView: "files",
+        sidebarWidth: null,
+      };
+      await app.start();
+      expect(title).toBe("Untitled — jot — Jot");
+    });
+  });
+
+  it("cycles through tabs and reports the active path", async () => {
+    const active: (string | null)[] = [];
+    app.onTabsChanged((path) => active.push(path));
+    await startWith("/p/a.txt", "/p/b.txt");
+    app.cycleTabs(1);
+    expect(app.activePath).toBe("/p/a.txt");
+    app.cycleTabs(-1);
+    expect(app.activePath).toBe("/p/b.txt");
+    expect(active.at(-1)).toBe("/p/b.txt");
+  });
+});

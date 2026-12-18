@@ -1,0 +1,234 @@
+//! Tauri commands: the IPC surface the frontend calls.
+//!
+//! Commands are thin: they move blocking file I/O off the async runtime and
+//! delegate to the modules that do the work.
+
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    sync::Arc,
+};
+
+use serde::Serialize;
+use tauri::{AppHandle, Manager, State, WebviewWindow};
+
+use crate::{
+    error::{AppError, IoResultExt, Result},
+    files::{self, FileContents},
+    launch::LaunchQueue,
+    lifecycle,
+    search::{self, SearchQuery, SearchResults},
+    session::{Manifest, RestoredSession, SessionStore},
+    windows::{self, WindowRegistry},
+    workspace::{self, DirEntry, FileList},
+};
+
+const SETTINGS_FILE: &str = "settings.json";
+
+/// The session store of the window that called the command.
+fn session_of(window: &WebviewWindow, registry: &WindowRegistry) -> Result<Arc<SessionStore>> {
+    let id = windows::id_for(window.label())
+        .ok_or_else(|| AppError::Unavailable(format!("unknown window {}", window.label())))?;
+    Ok(registry.session(id))
+}
+
+async fn blocking<T, F>(task: F) -> Result<T>
+where
+    T: Send + 'static,
+    F: FnOnce() -> Result<T> + Send + 'static,
+{
+    tauri::async_runtime::spawn_blocking(task)
+        .await
+        .map_err(|err| AppError::Task(err.to_string()))?
+}
+
+#[tauri::command]
+pub async fn read_file(path: PathBuf) -> Result<FileContents> {
+    blocking(move || files::read_text(&path)).await
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WriteResult {
+    pub modified: Option<u64>,
+}
+
+#[tauri::command]
+pub async fn write_file(path: PathBuf, contents: String) -> Result<WriteResult> {
+    blocking(move || {
+        files::write_text_atomic(&path, &contents)?;
+        Ok(WriteResult {
+            modified: files::modified_time(&path),
+        })
+    })
+    .await
+}
+
+/// Modification times of `paths`, `None` for files that no longer exist.
+#[tauri::command]
+pub async fn stat_files(paths: Vec<PathBuf>) -> Result<Vec<Option<u64>>> {
+    blocking(move || {
+        Ok(paths
+            .iter()
+            .map(|path| files::modified_time(path))
+            .collect())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn is_directory(path: PathBuf) -> Result<bool> {
+    blocking(move || Ok(path.is_dir())).await
+}
+
+#[tauri::command]
+pub async fn list_dir(path: PathBuf) -> Result<Vec<DirEntry>> {
+    blocking(move || workspace::list_dir(&path)).await
+}
+
+#[tauri::command]
+pub async fn list_files(root: PathBuf) -> Result<FileList> {
+    blocking(move || Ok(workspace::list_files(&root, workspace::MAX_LISTED_FILES))).await
+}
+
+#[tauri::command]
+pub async fn search_files(root: PathBuf, query: SearchQuery) -> Result<SearchResults> {
+    blocking(move || search::search(&root, &query, search::Limits::default())).await
+}
+
+#[tauri::command]
+pub async fn restore_session(
+    window: WebviewWindow,
+    registry: State<'_, WindowRegistry>,
+) -> Result<RestoredSession> {
+    let session = session_of(&window, &registry)?;
+    blocking(move || Ok(session.restore())).await
+}
+
+#[tauri::command]
+pub async fn save_manifest(
+    window: WebviewWindow,
+    registry: State<'_, WindowRegistry>,
+    manifest: Manifest,
+) -> Result<()> {
+    let session = session_of(&window, &registry)?;
+    blocking(move || session.save_manifest(&manifest)).await
+}
+
+#[tauri::command]
+pub async fn save_buffer(
+    window: WebviewWindow,
+    registry: State<'_, WindowRegistry>,
+    id: String,
+    contents: String,
+) -> Result<()> {
+    let session = session_of(&window, &registry)?;
+    blocking(move || session.save_buffer(&id, &contents)).await
+}
+
+// Window commands are async so windows are created off the main thread,
+// which Tauri requires on some platforms.
+
+#[tauri::command]
+pub async fn new_window(app: AppHandle) -> Result<()> {
+    windows::new_window(&app)
+}
+
+#[tauri::command]
+pub async fn reopen_closed_window(app: AppHandle) -> Result<()> {
+    windows::reopen_closed(&app)
+}
+
+/// Closes the calling window (its session is kept, see `windows`).
+#[tauri::command]
+pub async fn close_window(app: AppHandle, window: WebviewWindow) -> Result<()> {
+    lifecycle::request_close(&app, window.label());
+    Ok(())
+}
+
+/// Shows `folder` in its own window. A blank calling window is replaced.
+#[tauri::command]
+pub async fn open_folder(
+    app: AppHandle,
+    window: WebviewWindow,
+    folder: PathBuf,
+    replace_blank: bool,
+) -> Result<()> {
+    let replace = replace_blank.then(|| window.label().to_owned());
+    windows::open_folder(&app, &folder, replace.as_deref())
+}
+
+/// Puts the calling window's folder away: an empty window takes its place
+/// and the folder's tabs are kept for the next time it is opened.
+#[tauri::command]
+pub async fn close_folder(app: AppHandle, window: WebviewWindow) -> Result<()> {
+    windows::new_window(&app)?;
+    lifecycle::request_close(&app, window.label());
+    Ok(())
+}
+
+/// Path of the user's settings file; its folder is created if needed.
+#[tauri::command]
+pub fn settings_path(app: AppHandle) -> Result<PathBuf> {
+    let dir = app
+        .path()
+        .app_config_dir()
+        .map_err(|err| AppError::Unavailable(format!("no settings folder: {err}")))?;
+    fs::create_dir_all(&dir).at(&dir)?;
+    Ok(dir.join(SETTINGS_FILE))
+}
+
+/// Files that were asked to be opened before the frontend was ready.
+#[tauri::command]
+pub fn take_launch_paths(queue: State<'_, LaunchQueue>) -> Vec<PathBuf> {
+    queue.take()
+}
+
+/// Called by a window once it has saved its session after being asked to
+/// close or quit.
+#[tauri::command]
+pub fn window_flushed(app: AppHandle, window: WebviewWindow) {
+    lifecycle::window_flushed(&app, window.label());
+}
+
+/// Shows `path` in Finder (or the platform's file manager). The exit status
+/// is ignored: Explorer reports failure even when it succeeds.
+#[tauri::command]
+pub async fn reveal_in_file_manager(path: PathBuf) -> Result<()> {
+    blocking(move || reveal(&path)).await
+}
+
+#[cfg(target_os = "macos")]
+fn reveal(path: &Path) -> Result<()> {
+    std::process::Command::new("open")
+        .arg("-R")
+        .arg(path)
+        .status()
+        .at(path)
+        .map(drop)
+}
+
+#[cfg(target_os = "windows")]
+fn reveal(path: &Path) -> Result<()> {
+    let mut arg = std::ffi::OsString::from("/select,");
+    arg.push(path);
+    std::process::Command::new("explorer")
+        .arg(arg)
+        .status()
+        .at(path)
+        .map(drop)
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+fn reveal(path: &Path) -> Result<()> {
+    let folder = if path.is_dir() {
+        path
+    } else {
+        path.parent().unwrap_or(path)
+    };
+    std::process::Command::new("xdg-open")
+        .arg(folder)
+        .status()
+        .at(path)
+        .map(drop)
+}

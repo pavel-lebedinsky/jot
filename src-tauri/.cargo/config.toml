@@ -1,0 +1,5 @@
+[build]
+# Build output goes in a folder whose name ends in ".noindex", which macOS
+# Spotlight skips. Otherwise every build's Jot.app shows up next to the
+# installed one in Launchpad, Spotlight and "Open With".
+target-dir = "target.noindex"

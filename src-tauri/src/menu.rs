@@ -1,0 +1,194 @@
+//! The native menu bar. Custom items are forwarded to the frontend as a
+//! `menu-action` event carrying the item id, which is a command id in
+//! `src/commands.ts`; Quit is handled here.
+
+use tauri::{
+    AppHandle, Emitter, EventTarget,
+    menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu},
+};
+
+use crate::{lifecycle, windows};
+
+pub const MENU_ACTION_EVENT: &str = "menu-action";
+
+const QUIT: &str = "quit";
+
+pub fn build(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
+    let item = |id: &str, text: &str, accelerator: Option<&str>| {
+        MenuItem::with_id(app, id, text, true, accelerator)
+    };
+    let separator = || PredefinedMenuItem::separator(app);
+    let quit = item(QUIT, "Quit Jot", Some("CmdOrCtrl+Q"))?;
+    let settings = item("open_settings", "Settings…", Some("CmdOrCtrl+Comma"))?;
+
+    let file = Submenu::with_items(
+        app,
+        "File",
+        true,
+        &[
+            &item("new_tab", "New Tab", Some("CmdOrCtrl+N"))?,
+            &item("new_window", "New Window", Some("CmdOrCtrl+Shift+N"))?,
+            &item("open", "Open…", Some("CmdOrCtrl+O"))?,
+            &item("open_folder", "Open Folder…", Some("CmdOrCtrl+Shift+O"))?,
+            &item("close_folder", "Close Folder", None)?,
+            &separator()?,
+            &item("save", "Save", Some("CmdOrCtrl+S"))?,
+            &item("save_as", "Save As…", Some("CmdOrCtrl+Shift+S"))?,
+            &item("save_all", "Save All", Some("CmdOrCtrl+Alt+S"))?,
+            &separator()?,
+            &item("reveal_file", "Reveal in Finder", None)?,
+            &separator()?,
+            &item("close_tab", "Close Tab", Some("CmdOrCtrl+W"))?,
+            &item("close_window", "Close Window", Some("CmdOrCtrl+Shift+W"))?,
+            &item(
+                "reopen_closed_window",
+                "Reopen Closed Window",
+                Some("CmdOrCtrl+Shift+T"),
+            )?,
+        ],
+    )?;
+    // Elsewhere Settings and Quit live in the File menu; on macOS, in the app menu.
+    #[cfg(not(target_os = "macos"))]
+    {
+        file.append(&separator()?)?;
+        file.append(&settings)?;
+        file.append(&quit)?;
+    }
+
+    // Undo/redo go to the editor's own history, not the webview's.
+    let edit = Submenu::with_items(
+        app,
+        "Edit",
+        true,
+        &[
+            &item("undo", "Undo", Some("CmdOrCtrl+Z"))?,
+            &item("redo", "Redo", Some("CmdOrCtrl+Shift+Z"))?,
+            &separator()?,
+            &PredefinedMenuItem::cut(app, None)?,
+            &PredefinedMenuItem::copy(app, None)?,
+            &PredefinedMenuItem::paste(app, None)?,
+            &PredefinedMenuItem::select_all(app, None)?,
+            &separator()?,
+            &item("find", "Find…", Some("CmdOrCtrl+F"))?,
+            &item("find_in_files", "Find in Files…", Some("CmdOrCtrl+Shift+F"))?,
+        ],
+    )?;
+
+    let go = Submenu::with_items(
+        app,
+        "Go",
+        true,
+        &[
+            &item("quick_open", "Go to File…", Some("CmdOrCtrl+P"))?,
+            &item("go_to_line", "Go to Line…", Some("CmdOrCtrl+L"))?,
+            &separator()?,
+            &item("next_tab", "Next Tab", Some("Ctrl+Tab"))?,
+            &item("prev_tab", "Previous Tab", Some("Ctrl+Shift+Tab"))?,
+        ],
+    )?;
+
+    let view = Submenu::with_items(
+        app,
+        "View",
+        true,
+        &[
+            &item(
+                "command_palette",
+                "Command Palette…",
+                Some("CmdOrCtrl+Shift+P"),
+            )?,
+            &separator()?,
+            &item(
+                "toggle_sidebar",
+                "Toggle Sidebar",
+                Some("CmdOrCtrl+Backslash"),
+            )?,
+            &item("show_files", "Show Files", Some("CmdOrCtrl+Shift+E"))?,
+            &item("toggle_word_wrap", "Toggle Word Wrap", Some("Alt+Z"))?,
+            &separator()?,
+            &item("zoom_in", "Zoom In", Some("CmdOrCtrl+Equal"))?,
+            &item("zoom_out", "Zoom Out", Some("CmdOrCtrl+Minus"))?,
+            &item("zoom_reset", "Actual Size", Some("CmdOrCtrl+0"))?,
+            &separator()?,
+            &PredefinedMenuItem::fullscreen(app, None)?,
+        ],
+    )?;
+
+    let window = Submenu::with_items(
+        app,
+        "Window",
+        true,
+        &[
+            &PredefinedMenuItem::minimize(app, None)?,
+            &PredefinedMenuItem::maximize(app, None)?,
+        ],
+    )?;
+    // macOS lists the open windows at the end of this menu.
+    #[cfg(target_os = "macos")]
+    window.set_as_windows_menu_for_nsapp()?;
+
+    #[cfg(target_os = "macos")]
+    {
+        let app_menu = Submenu::with_items(
+            app,
+            "Jot",
+            true,
+            &[
+                &PredefinedMenuItem::about(app, None, None)?,
+                &separator()?,
+                &settings,
+                &separator()?,
+                &PredefinedMenuItem::services(app, None)?,
+                &separator()?,
+                &PredefinedMenuItem::hide(app, None)?,
+                &PredefinedMenuItem::hide_others(app, None)?,
+                &PredefinedMenuItem::show_all(app, None)?,
+                &separator()?,
+                &quit,
+            ],
+        )?;
+        Menu::with_items(app, &[&app_menu, &file, &edit, &go, &view, &window])
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        Menu::with_items(app, &[&file, &edit, &go, &view, &window])
+    }
+}
+
+/// Window-level items are handled here, since they must work even with no
+/// window open; everything else goes to the frontmost window.
+pub fn handle_event(app: &AppHandle, event: MenuEvent) {
+    let id = event.id().as_ref();
+    match id {
+        QUIT => lifecycle::request_quit(app),
+        "new_window" | "reopen_closed_window" => {
+            let app = app.clone();
+            let reopen = id == "reopen_closed_window";
+            // Windows are created off the main thread (see commands.rs).
+            tauri::async_runtime::spawn(async move {
+                let result = if reopen {
+                    windows::reopen_closed(&app)
+                } else {
+                    windows::new_window(&app)
+                };
+                if let Err(err) = result {
+                    log::error!("cannot open a window: {err}");
+                }
+            });
+        }
+        "close_window" => {
+            if let Some(window) = windows::frontmost_window(app) {
+                lifecycle::request_close(app, window.label());
+            }
+        }
+        _ => {
+            let Some(window) = windows::frontmost_window(app) else {
+                return;
+            };
+            let target = EventTarget::webview_window(window.label());
+            if let Err(err) = app.emit_to(target, MENU_ACTION_EVENT, id) {
+                log::error!("cannot forward menu action {id}: {err}");
+            }
+        }
+    }
+}
