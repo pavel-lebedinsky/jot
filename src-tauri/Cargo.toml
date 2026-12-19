@@ -25,6 +25,7 @@ tempfile = "3"
 thiserror = "2"
 ignore = "0.4.35"
 regex = "1.13.2"
+tauri-plugin-clipboard-manager = "2"
 
 [lints.rust]
 # Denied everywhere; `dock.rs` alone allows it for unavoidable AppKit calls.

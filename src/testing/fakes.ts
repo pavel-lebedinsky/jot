@@ -4,6 +4,7 @@ import { vi } from "vitest";
 
 import type {
   DirEntry,
+  ExternalRequest,
   FileContents,
   FileList,
   Manifest,
@@ -38,6 +39,13 @@ export class FakeBackend implements Backend {
     Promise.resolve<SearchResults>({ files: [], matchCount: 0, truncated: false }),
   );
   takeLaunchPaths = vi.fn(() => Promise.resolve<string[]>([]));
+  gitHeadVersion = vi.fn((path: string) =>
+    Promise.reject<string>(new Error(`${path} is not in a Git repository`)),
+  );
+  takeExternalRequest = vi.fn(() => Promise.resolve<ExternalRequest | null>(null));
+  finishExternalRequest = vi.fn<(id: number, ok: boolean) => Promise<void>>(() =>
+    Promise.resolve(),
+  );
 
   /** Writes a file as another program would. */
   touch(path: string, content: string): void {
@@ -129,6 +137,9 @@ export class FakeEditor implements EditorPort {
   replaceText = vi.fn((id: string, content: string) => {
     this.texts.set(id, content);
   });
+  editText = vi.fn((id: string, content: string) => {
+    this.type(id, content);
+  });
   reveal(id: string, location: Location): void {
     this.revealed.push([id, location]);
   }
@@ -154,10 +165,13 @@ export function fakeDialogs(): FakeDialogs {
   return {
     pickFilesToOpen: vi.fn(() => Promise.resolve<string[]>([])),
     pickFolder: vi.fn(() => Promise.resolve<string | null>(null)),
+    pickFile: vi.fn(() => Promise.resolve<string | null>(null)),
     pickSavePath: vi.fn(() => Promise.resolve<string | null>(null)),
     confirmDiscard: vi.fn(() => Promise.resolve(true)),
     confirmReload: vi.fn(() => Promise.resolve(true)),
     showError: vi.fn(() => Promise.resolve()),
+    showInfo: vi.fn(() => Promise.resolve()),
+    confirm: vi.fn(() => Promise.resolve(true)),
   };
 }
 

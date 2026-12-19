@@ -21,6 +21,20 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     let quit = item(QUIT, "Quit Jot", Some("CmdOrCtrl+Q"))?;
     let settings = item("open_settings", "Settings…", Some("CmdOrCtrl+Comma"))?;
 
+    let compare = Submenu::with_items(
+        app,
+        "Compare",
+        true,
+        &[
+            &item("compare_saved", "With Saved", None)?,
+            &item("compare_head", "With Last Commit (Git)", None)?,
+            &item("compare_clipboard", "With Clipboard", None)?,
+            &item("compare_file", "With File…", None)?,
+            &separator()?,
+            &item("resolve_conflicts", "Resolve Git Conflicts…", None)?,
+        ],
+    )?;
+
     let file = Submenu::with_items(
         app,
         "File",
@@ -35,6 +49,8 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
             &item("save", "Save", Some("CmdOrCtrl+S"))?,
             &item("save_as", "Save As…", Some("CmdOrCtrl+Shift+S"))?,
             &item("save_all", "Save All", Some("CmdOrCtrl+Alt+S"))?,
+            &separator()?,
+            &compare,
             &separator()?,
             &item("reveal_file", "Reveal in Finder", None)?,
             &separator()?,

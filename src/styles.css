@@ -20,6 +20,9 @@
   --mark: #f6d55c80;
   --danger: #c4314b;
   --shadow: 0 12px 32px rgb(0 0 0 / 22%);
+  --merge-change: #2f6feb1f;
+  --merge-conflict: #e5484d2e;
+  --merge-resolved: #30a46c24;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -38,6 +41,9 @@
     --mark: #e5c07b55;
     --danger: #e06c75;
     --shadow: 0 12px 32px rgb(0 0 0 / 55%);
+    --merge-change: #61afef26;
+    --merge-conflict: #e06c7538;
+    --merge-resolved: #98c3792b;
   }
 }
 
@@ -56,6 +62,9 @@
   --mark: #e5c07b55;
   --danger: #e06c75;
   --shadow: 0 12px 32px rgb(0 0 0 / 55%);
+  --merge-change: #61afef26;
+  --merge-conflict: #e06c7538;
+  --merge-resolved: #98c3792b;
 }
 
 * {
@@ -96,6 +105,7 @@ input {
 }
 
 #main {
+  position: relative;
   display: flex;
   flex: 1;
   flex-direction: column;
@@ -551,4 +561,170 @@ mark {
 .status-details {
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* ------------------------------------------------------ diff & merge -- */
+
+#compare {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+}
+
+.compare-toolbar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  background: var(--chrome-bg);
+  border-bottom: 1px solid var(--border);
+  user-select: none;
+}
+
+.compare-title {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.compare-status {
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.compare-spacer {
+  flex: 1;
+}
+
+.compare-button {
+  padding: 3px 10px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--bg);
+  white-space: nowrap;
+}
+
+.compare-button:hover:not(:disabled) {
+  background: var(--hover-bg);
+}
+
+.compare-button:disabled {
+  opacity: 0.45;
+}
+
+.compare-button.compare-primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--bg);
+}
+
+.compare-toggle {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.compare-headers {
+  display: grid;
+  flex: none;
+  grid-template-columns: 1fr 1fr;
+  border-bottom: 1px solid var(--border);
+}
+
+.compare-pane-title {
+  overflow: hidden;
+  padding: 4px 12px;
+  background: var(--sidebar-bg);
+  color: var(--text-muted);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.compare-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.compare-body .cm-mergeView {
+  min-height: 100%;
+}
+
+/* Three-way merge: yours | result | theirs, each scrolling on its own and
+   kept aligned by the view. */
+.merge-panes {
+  display: grid;
+  flex: 1;
+  grid-template-columns: 1fr 1.15fr 1fr;
+  min-height: 0;
+}
+
+.merge-pane {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  border-right: 1px solid var(--border);
+}
+
+.merge-pane:last-child {
+  border-right: 0;
+}
+
+.merge-editor {
+  flex: 1;
+  min-height: 0;
+}
+
+.merge-editor .cm-editor {
+  height: 100%;
+}
+
+.cm-merge-change {
+  background: var(--merge-change);
+}
+
+.cm-merge-conflict {
+  background: var(--merge-conflict);
+}
+
+.cm-merge-resolved {
+  background: var(--merge-resolved);
+}
+
+/* A chunk with no lines on this side: a rule where its lines would be. */
+.cm-merge-gap {
+  box-shadow: inset 0 2px 0 var(--accent);
+}
+
+.cm-merge-conflict-gap {
+  box-shadow: inset 0 2px 0 var(--danger);
+}
+
+.cm-merge-actions .cm-gutterElement {
+  padding: 0 2px;
+}
+
+.cm-merge-action {
+  padding: 0 4px;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: inherit;
+  cursor: pointer;
+}
+
+.cm-merge-action:hover {
+  background: var(--hover-bg);
 }

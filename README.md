@@ -96,6 +96,53 @@ regains focus:
 
 This also works across restarts: a file changed while Jot was closed is noticed on launch.
 
+### Compare and merge
+
+**File → Compare** (or the command palette) shows a side-by-side diff of the current tab:
+
+| Compare with…     | Left               | Right             |
+| ----------------- | ------------------ | ----------------- |
+| Saved             | the file on disk   | your unsaved text |
+| Last Commit (Git) | the file in `HEAD` | your text         |
+| Clipboard         | your text          | the clipboard     |
+| File…             | your text          | another file      |
+
+Changes are highlighted down to the changed words. The arrows between the panes copy a
+change into your side, and you can edit your side directly; when the diff closes, your text
+goes back into the tab (as an unsaved change). **F7** / **Shift+F7** step through
+differences, **Esc** closes. "Ignore whitespace" and "Collapse unchanged" are in the toolbar.
+
+**Resolve Git Conflicts…** opens a file containing Git conflict markers in the three-way
+merge view: **yours | result | theirs**. Changes made on one side only are applied to the
+result automatically; conflicts are highlighted in red. For each conflict, **»** takes your
+version and **«** theirs (taking the other side too appends it), **✕** keeps the result as it
+is, or edit the result directly. **F7** / **Shift+F7** jump between unresolved conflicts;
+**Apply** puts the result into the tab (asking first if conflicts remain).
+
+#### Command line, `git difftool` and `git mergetool`
+
+The app's binary is also a command (macOS and Linux):
+
+```sh
+JOT=/Applications/Jot.app/Contents/MacOS/jot
+$JOT notes.txt                        # opens in the running Jot (or starts it)
+$JOT diff old.txt new.txt             # side-by-side diff; waits until it is closed
+$JOT merge LOCAL BASE REMOTE MERGED   # three-way merge; exits 0 once applied
+```
+
+To make Jot Git's diff and merge tool:
+
+```sh
+git config --global diff.tool jot
+git config --global difftool.jot.cmd '/Applications/Jot.app/Contents/MacOS/jot diff "$LOCAL" "$REMOTE"'
+git config --global merge.tool jot
+git config --global mergetool.jot.cmd '/Applications/Jot.app/Contents/MacOS/jot merge "$LOCAL" "$BASE" "$REMOTE" "$MERGED"'
+git config --global mergetool.jot.trustExitCode true
+```
+
+Then `git difftool` and `git mergetool` open each file in its own Jot window; applying a merge
+writes the file and tells Git it is resolved, cancelling leaves it unresolved.
+
 ### Settings
 
 **Jot → Settings…** (Cmd+,) opens `settings.json` in a tab; saving it applies the changes.
@@ -196,6 +243,7 @@ src/                     Frontend (TypeScript)
   ports.ts               Interfaces the controllers depend on (backend, dialogs, editor, UI)
   app.ts                 One window: tabs, open/save, session persistence, changes on disk
   workspace.ts           Open folder, sidebar, Go to File, Find in Files, external opens
+  compare.ts             What to compare or merge, and applying the outcome
   preferences.ts         Loading, applying and updating settings.json
   commands.ts            Every command id and title (shared with the native menu)
   handlers.ts            What each command does
@@ -204,11 +252,15 @@ src/                     Frontend (TypeScript)
     persister.ts         Coalesced, ordered writes of the session to the backend
     disk.ts              Classifying a file's state on disk (changed, deleted, ...)
     fuzzy.ts             Fuzzy matching and ranking for the pickers
+    linediff.ts          Line diff (Myers), also for ignoring whitespace
+    merge3.ts            Three-way merge: one-sided changes vs conflicts
+    conflicts.ts         Reading Git conflict markers
     settings.ts          Settings schema, validation and defaults
     text.ts              Line endings, minimal text diffs, paths, error messages
     types.ts             Data shapes shared with the Rust backend
   platform/              Tauri adapters: IPC commands, dialogs, window and app events
-  ui/                    DOM: CodeMirror host, tab bar, sidebar, picker, status bar
+  ui/                    DOM: CodeMirror host, tab bar, sidebar, picker, status bar,
+                         diff view and three-way merge view
   testing/fakes.ts       In-memory fakes of the ports for controller tests
 scripts/                 Developer scripts (bash); see Development above
 src-tauri/src/           Backend (Rust)
@@ -221,6 +273,9 @@ src-tauri/src/           Backend (Rust)
   workspace.rs           Folder listing for the tree and Go to File (honours .gitignore)
   search.rs              Find in Files
   launch.rs              Files handed to the app before the UI is ready
+  cli.rs                 The `jot` command line (open, diff, merge)
+  ipc.rs                 Socket between the command line and the running app
+  git.rs                 Reading a file's last committed version
   lifecycle.rs           Close and quit handshakes: windows save before they go away
   menu.rs                Native menu bar
   error.rs               Error type, serialized to the frontend as { kind, message }
@@ -244,9 +299,11 @@ shortcuts and the command palette cannot drift apart.
 - **Atomic writes.** Files are written to a temp file, synced, then renamed into place, so a
   file on disk is never half-written. Saving a user file keeps its permissions and follows
   symlinks.
-- **Close and quit handshakes.** Before a window closes, or the app quits, the backend asks
-  each affected window to save; each confirms with `window_flushed`, and a 3 s timeout
-  guarantees progress if a window never answers.
+- **Close and quit handshakes.** Before a window closes, or Jot quits from its own Quit
+  command (Cmd+Q) or by closing the last window, the backend asks each affected window to
+  save; each confirms with `window_flushed`, and a 3 s timeout guarantees progress. Quitting
+  from the Dock or logging out exits immediately (Tauri offers no hook there); the
+  continuous persistence above means at most the last ~300 ms of typing is at risk.
 - **Restore.** Clean tabs are re-read from disk (and dropped if the file is gone); dirty tabs
   come from their buffer. A corrupt or newer-version manifest is moved aside, never
   overwritten, and any unsaved buffers are recovered as Untitled tabs.
@@ -257,6 +314,7 @@ shortcuts and the command palette cannot drift apart.
 - Only UTF-8 text is supported; files over 64 MB are refused, and Find in Files skips files
   over 4 MB and stops after 5,000 matches.
 - One folder per window; the same file open in two windows is not kept in sync between them.
+- `jot diff` / `jot merge` from the command line are not available on Windows yet.
 - No replace in files, no Git integration, no language-server features (go to definition,
   diagnostics).
 - Release work for other platforms: code signing and notarization (macOS), installers and

@@ -29,6 +29,7 @@ use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder}
 use crate::{
     error::{AppError, IoResultExt, Result},
     files,
+    ipc::ExternalRequests,
     session::{Manifest, SessionStore},
 };
 
@@ -395,14 +396,38 @@ pub fn window_closed(app: &AppHandle, label: &str) {
 }
 
 /// Records the windows open now, so the next launch restores them.
+///
+/// Windows opened for a `jot diff` / `jot merge` request exist only for that
+/// request: they are left out, and their sessions deleted.
 pub fn remember_open_windows(app: &AppHandle) {
     let registry = registry(app);
+    let requests = app.state::<ExternalRequests>();
     let labels = registry.by_focus(app.webview_windows().into_keys().collect());
-    let ids: Vec<String> = labels
-        .iter()
-        .filter_map(|label| id_for(label).map(String::from))
-        .collect();
-    registry.update(|state| state.open = ids);
+    let mut ids = Vec::new();
+    for label in &labels {
+        let Some(id) = id_for(label) else { continue };
+        if requests.is_pending(label) {
+            registry.delete_session(id);
+        } else {
+            ids.push(id.to_owned());
+        }
+    }
+    registry.update(|state| {
+        state.open = ids;
+    });
+}
+
+/// Forgets the windows opened for `jot diff` / `jot merge` requests, so
+/// they are not restored at the next launch. Runs at exit however the app
+/// quits (the Dock's Quit and logging out skip the quit handshake).
+pub fn forget_request_windows(app: &AppHandle) {
+    let registry = registry(app);
+    for label in app.state::<ExternalRequests>().pending_labels() {
+        if let Some(id) = id_for(&label) {
+            registry.update(|state| state.forget(id));
+            registry.delete_session(id);
+        }
+    }
 }
 
 /// The window the user is working in: focused, else most recently focused.

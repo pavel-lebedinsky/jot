@@ -4,6 +4,7 @@
 import "./styles.css";
 
 import { App } from "./app";
+import { Compare } from "./compare";
 import type { Settings } from "./core/settings";
 import { createCommandHandlers } from "./handlers";
 import {
@@ -15,12 +16,13 @@ import {
   onSettingsChanged,
   onWindowFocused,
 } from "./platform/events";
-import { tauriBackend, tauriDialogs, tauriWindow } from "./platform/tauri";
+import { tauriBackend, tauriClipboard, tauriDialogs, tauriWindow } from "./platform/tauri";
 import { Preferences } from "./preferences";
 import { EditorHost } from "./ui/editor";
 import { Picker } from "./ui/picker";
 import { Sidebar } from "./ui/sidebar";
 import { StatusBar } from "./ui/statusbar";
+import { CompareView } from "./ui/compareview";
 import { TabBar } from "./ui/tabbar";
 import { Workspace } from "./workspace";
 
@@ -83,7 +85,24 @@ async function main(): Promise<void> {
     },
   );
   const workspace: Workspace = new Workspace({ app, backend, dialogs, sidebar, picker });
+  const compare = new Compare({
+    app,
+    editor,
+    backend,
+    dialogs,
+    clipboard: tauriClipboard,
+    view: new CompareView(
+      element("compare"),
+      {
+        paneExtensions: (editable) => editor.paneExtensions(editable),
+        languageFor: (fileName) => editor.languageFor(fileName),
+        confirm: (message, okLabel) => dialogs.confirm(message, okLabel),
+      },
+      () => editor.focus(),
+    ),
+  });
   const handlers = createCommandHandlers({
+    compare,
     app,
     workspace,
     preferences,
@@ -121,6 +140,10 @@ async function main(): Promise<void> {
   await onOpenPaths((paths) => void workspace.openExternal(paths));
   await onDropPaths((paths) => void workspace.openExternal(paths));
   await workspace.openExternal(await backend.takeLaunchPaths());
+
+  // A window opened for `jot diff` / `jot merge` (git difftool / mergetool).
+  const external = await backend.takeExternalRequest();
+  if (external) void compare.handleExternal(external);
 
   // Notice changes made by other programs.
   await onWindowFocused(() => {

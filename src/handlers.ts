@@ -2,6 +2,7 @@
 // titles) so the list has no dependencies and the wiring is in one place.
 
 import type { App } from "./app";
+import type { Compare } from "./compare";
 import { COMMANDS, type CommandHandlers, type CommandId } from "./commands";
 import { errorMessage } from "./core/text";
 import type { Backend, Dialogs, EditorPort } from "./ports";
@@ -10,6 +11,7 @@ import type { PickerPort, Workspace } from "./workspace";
 
 export interface HandlerDeps {
   app: App;
+  compare: Compare;
   workspace: Workspace;
   preferences: Preferences;
   editor: EditorPort;
@@ -68,6 +70,11 @@ export function createCommandHandlers(deps: HandlerDeps): CommandHandlers {
       });
       if (id !== null) await handlers[id]();
     },
+    compare_saved: () => deps.compare.withSaved(),
+    compare_head: () => deps.compare.withLastCommit(),
+    compare_clipboard: () => deps.compare.withClipboard(),
+    compare_file: () => deps.compare.withFile(),
+    resolve_conflicts: () => deps.compare.resolveConflicts(),
     toggle_sidebar: () => workspace.toggleSidebar(),
     show_files: () => workspace.setSidebarView("files"),
     toggle_word_wrap: () => preferences.toggleWordWrap(),

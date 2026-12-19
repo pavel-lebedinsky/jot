@@ -148,7 +148,7 @@ export class EditorHost implements EditorPort, SettingsTarget {
   private readonly indentation = new Compartment();
 
   constructor(
-    private readonly root: HTMLElement,
+    root: HTMLElement,
     private readonly callbacks: EditorCallbacks,
   ) {
     this.view = new EditorView({ parent: root });
@@ -181,7 +181,8 @@ export class EditorHost implements EditorPort, SettingsTarget {
 
   applySettings(settings: Readonly<Settings>): void {
     this.settings = { ...settings };
-    const style = this.root.style;
+    // On the document root so diff and merge panes use the same font.
+    const style = document.documentElement.style;
     style.setProperty("--editor-font-size", `${settings.fontSize}px`);
     style.setProperty("--editor-line-height", String(settings.lineHeight));
     if (settings.fontFamily) style.setProperty("--editor-font", settings.fontFamily);
@@ -290,6 +291,57 @@ export class EditorHost implements EditorPort, SettingsTarget {
     });
   }
 
+  editText(id: string, content: string): void {
+    const change = diffRange(this.stateOf(id).doc.toString(), normalizeNewlines(content));
+    if (change === null) return;
+    if (id === this.activeId) {
+      this.view.dispatch({ changes: change, userEvent: "input.compare" });
+      return;
+    }
+    // A background tab has no view to report the change, so do it here.
+    const doc = this.doc(id);
+    doc.state = doc.state.update({ changes: change, userEvent: "input.compare" }).state;
+    this.callbacks.onTextChanged(id);
+  }
+
+  /**
+   * Editor settings for the panes of the diff and merge views: the same
+   * theme, font, line numbers and indentation as the editor itself.
+   */
+  paneExtensions(editable: boolean): Extension[] {
+    return [
+      lineNumbers(),
+      highlightSpecialChars(),
+      drawSelection(),
+      syntaxHighlighting(defaultHighlightStyle, { fallback: true }),
+      layout,
+      this.themeExtension(),
+      this.wrappingExtension(),
+      this.indentationExtension(),
+      EditorState.readOnly.of(!editable),
+      EditorView.editable.of(editable),
+      editable
+        ? [
+            history(),
+            keymap.of([...defaultKeymap, ...historyKeymap, ...searchKeymap, indentWithTab]),
+          ]
+        : keymap.of(searchKeymap),
+      search({ top: true }),
+    ];
+  }
+
+  /** Syntax highlighting for `fileName`, loaded on demand. */
+  async languageFor(fileName: string | null): Promise<Extension> {
+    const description =
+      fileName === null ? null : LanguageDescription.matchFilename(languages, fileName);
+    try {
+      return description ? await description.load() : [];
+    } catch (error) {
+      console.warn(`cannot load language for ${fileName ?? "untitled"}`, error);
+      return [];
+    }
+  }
+
   reveal(id: string, location: Location): void {
     if (id !== this.activeId) this.show(id);
     const { doc } = this.view.state;
@@ -364,12 +416,7 @@ export class EditorHost implements EditorPort, SettingsTarget {
   private async loadLanguage(id: string, fileName: string | null): Promise<void> {
     const description =
       fileName === null ? null : LanguageDescription.matchFilename(languages, fileName);
-    let support: Extension = [];
-    try {
-      support = description ? await description.load() : [];
-    } catch (error) {
-      console.warn(`cannot load language for ${fileName ?? "untitled"}`, error);
-    }
+    const support = await this.languageFor(fileName);
     const doc = this.docs.get(id);
     if (!doc) return;
     doc.languageName = description?.name ?? null;

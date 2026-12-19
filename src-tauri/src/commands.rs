@@ -15,6 +15,8 @@ use tauri::{AppHandle, Manager, State, WebviewWindow};
 use crate::{
     error::{AppError, IoResultExt, Result},
     files::{self, FileContents},
+    git,
+    ipc::{ExternalRequest, ExternalRequests},
     launch::LaunchQueue,
     lifecycle,
     search::{self, SearchQuery, SearchResults},
@@ -231,4 +233,30 @@ fn reveal(path: &Path) -> Result<()> {
         .status()
         .at(path)
         .map(drop)
+}
+
+/// `path` as of the last Git commit.
+#[tauri::command]
+pub async fn git_head_version(path: PathBuf) -> Result<String> {
+    blocking(move || git::head_version(&path)).await
+}
+
+/// The diff or merge this window was opened for, if any.
+#[tauri::command]
+pub fn take_external_request(
+    window: WebviewWindow,
+    requests: State<'_, ExternalRequests>,
+) -> Option<ExternalRequest> {
+    requests.take(window.label())
+}
+
+/// The window finished the diff or merge `id`; `ok` means a merge was saved.
+#[tauri::command]
+pub fn finish_external_request(
+    window: WebviewWindow,
+    requests: State<'_, ExternalRequests>,
+    id: u64,
+    ok: bool,
+) {
+    requests.finish(window.label(), id, ok);
 }

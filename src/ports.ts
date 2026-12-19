@@ -3,6 +3,7 @@
 
 import type {
   DirEntry,
+  ExternalRequest,
   FileContents,
   FileList,
   Manifest,
@@ -36,17 +37,31 @@ export interface Backend {
   openFolder(folder: string, replaceBlank: boolean): Promise<void>;
   /** Puts this window's folder away, leaving an empty window. */
   closeFolder(): Promise<void>;
+  /** `path` as of the last Git commit. */
+  gitHeadVersion(path: string): Promise<string>;
+  /** The diff or merge this window was opened for, if any. */
+  takeExternalRequest(): Promise<ExternalRequest | null>;
+  /** Reports the end of an external diff or merge; `ok` means a merge was saved. */
+  finishExternalRequest(id: number, ok: boolean): Promise<void>;
+}
+
+export interface Clipboard {
+  readText(): Promise<string>;
 }
 
 export interface Dialogs {
   pickFilesToOpen(): Promise<string[]>;
   pickFolder(): Promise<string | null>;
+  pickFile(): Promise<string | null>;
   pickSavePath(defaultPath: string | null): Promise<string | null>;
   /** Asks before closing a tab with unsaved changes. */
   confirmDiscard(title: string): Promise<boolean>;
   /** Asks whether to replace unsaved changes with the file's new contents. */
   confirmReload(title: string): Promise<boolean>;
   showError(message: string): Promise<void>;
+  showInfo(message: string): Promise<void>;
+  /** A yes/no question; resolves true for `okLabel`. */
+  confirm(message: string, okLabel: string): Promise<boolean>;
 }
 
 /** A place in a file; `line` is 1-based, `column` a UTF-16 offset. */
@@ -76,6 +91,8 @@ export interface EditorPort {
   setFileName(id: string, fileName: string): void;
   /** Replaces a tab's text with new contents from disk, keeping it undoable. */
   replaceText(id: string, content: string): void;
+  /** Changes a tab's text as if the user had typed it (marks it unsaved). */
+  editText(id: string, content: string): void;
   /** Selects `location` in tab `id` and scrolls it into view. */
   reveal(id: string, location: Location): void;
   getStatus(id: string): StatusInfo | null;

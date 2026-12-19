@@ -106,3 +106,8 @@ export interface SearchResults {
   matchCount: number;
   truncated: boolean;
 }
+
+/** A diff or merge requested from the command line (`git difftool`/`mergetool`). */
+export type ExternalRequest =
+  | { kind: "diff"; id: number; left: string; right: string }
+  | { kind: "merge"; id: number; local: string; base: string; remote: string; merged: string };

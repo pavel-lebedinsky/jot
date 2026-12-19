@@ -2,10 +2,12 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { readText } from "@tauri-apps/plugin-clipboard-manager";
 import { ask, confirm, message, open, save } from "@tauri-apps/plugin-dialog";
 
 import type {
   DirEntry,
+  ExternalRequest,
   FileContents,
   FileList,
   Manifest,
@@ -13,7 +15,7 @@ import type {
   SearchQuery,
   SearchResults,
 } from "../core/types";
-import type { Backend, Dialogs, WindowPort } from "../ports";
+import type { Backend, Clipboard, Dialogs, WindowPort } from "../ports";
 
 export const tauriBackend: Backend = {
   restoreSession: () => invoke<RestoredSession>("restore_session"),
@@ -36,6 +38,9 @@ export const tauriBackend: Backend = {
   reopenClosedWindow: () => invoke("reopen_closed_window"),
   openFolder: (folder, replaceBlank) => invoke("open_folder", { folder, replaceBlank }),
   closeFolder: () => invoke("close_folder"),
+  gitHeadVersion: (path) => invoke<string>("git_head_version", { path }),
+  takeExternalRequest: () => invoke<ExternalRequest | null>("take_external_request"),
+  finishExternalRequest: (id, ok) => invoke("finish_external_request", { id, ok }),
 };
 
 export const tauriDialogs: Dialogs = {
@@ -46,6 +51,8 @@ export const tauriDialogs: Dialogs = {
   },
 
   pickFolder: () => open({ multiple: false, directory: true }),
+
+  pickFile: () => open({ multiple: false, directory: false }),
 
   pickSavePath: (defaultPath) => save(defaultPath === null ? {} : { defaultPath }),
 
@@ -71,6 +78,13 @@ export const tauriDialogs: Dialogs = {
   async showError(text) {
     await message(text, { title: "Jot", kind: "error" });
   },
+
+  async showInfo(text) {
+    await message(text, { title: "Jot", kind: "info" });
+  },
+
+  confirm: (text, okLabel) =>
+    ask(text, { title: "Jot", kind: "warning", okLabel, cancelLabel: "Cancel" }),
 };
 
 export const tauriWindow: WindowPort = {
@@ -79,4 +93,8 @@ export const tauriWindow: WindowPort = {
       .setTitle(title)
       .catch((error: unknown) => console.warn("cannot set window title", error));
   },
+};
+
+export const tauriClipboard: Clipboard = {
+  readText: () => readText(),
 };

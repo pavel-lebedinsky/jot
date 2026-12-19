@@ -140,6 +140,11 @@ export class App {
     return this.tabs.active?.path ?? null;
   }
 
+  get activeTab(): OpenTab | null {
+    const tab = this.tabs.active;
+    return tab ? { id: tab.id, title: tabTitle(tab.path), path: tab.path } : null;
+  }
+
   get openTabs(): OpenTab[] {
     return this.tabs.all.map((tab) => ({ id: tab.id, title: tabTitle(tab.path), path: tab.path }));
   }
