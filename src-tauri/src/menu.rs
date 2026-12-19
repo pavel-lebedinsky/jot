@@ -3,15 +3,18 @@
 //! `src/commands.ts`; Quit is handled here.
 
 use tauri::{
-    AppHandle, Emitter, EventTarget,
+    AppHandle, Emitter, EventTarget, Manager,
     menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu},
 };
 
-use crate::{lifecycle, windows};
+use crate::{lifecycle, recent, recent::Recents, windows};
 
 pub const MENU_ACTION_EVENT: &str = "menu-action";
 
 const QUIT: &str = "quit";
+const CLEAR_RECENT: &str = "clear_recent";
+/// Open Recent entries carry their folder after this prefix: `open_recent:/path`.
+const OPEN_RECENT: &str = "open_recent:";
 
 pub fn build(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     let item = |id: &str, text: &str, accelerator: Option<&str>| {
@@ -60,6 +63,8 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
         ],
     )?;
 
+    let recent = recent_menu(app)?;
+
     let file = Submenu::with_items(
         app,
         "File",
@@ -69,6 +74,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
             &item("new_window", "New Window", Some("CmdOrCtrl+Shift+N"))?,
             &item("open", "Open…", Some("CmdOrCtrl+O"))?,
             &item("open_folder", "Open Folder…", Some("CmdOrCtrl+Shift+O"))?,
+            &recent,
             &item("close_folder", "Close Folder", None)?,
             &separator()?,
             &item("save", "Save", Some("CmdOrCtrl+S"))?,
@@ -198,6 +204,60 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     }
 }
 
+/// File → Open Recent: the folders opened lately, newest first, then
+/// Clear Recent Folders. Without any, a single disabled line says so.
+fn recent_menu(app: &AppHandle) -> tauri::Result<Submenu<tauri::Wry>> {
+    let folders = app
+        .try_state::<Recents>()
+        .map(|recents| recents.list())
+        .unwrap_or_default();
+    let menu = Submenu::new(app, "Open Recent", true)?;
+    if folders.is_empty() {
+        menu.append(&MenuItem::with_id(
+            app,
+            "no_recent",
+            "No Recent Folders",
+            false,
+            None::<&str>,
+        )?)?;
+        return Ok(menu);
+    }
+    let home = app.path().home_dir().ok();
+    for (folder, label) in folders
+        .iter()
+        .zip(recent::labels(&folders, home.as_deref()))
+    {
+        let id = format!("{OPEN_RECENT}{}", folder.display());
+        menu.append(&MenuItem::with_id(app, id, label, true, None::<&str>)?)?;
+    }
+    menu.append(&PredefinedMenuItem::separator(app)?)?;
+    menu.append(&MenuItem::with_id(
+        app,
+        CLEAR_RECENT,
+        "Clear Recent Folders",
+        true,
+        None::<&str>,
+    )?)?;
+    Ok(menu)
+}
+
+/// Rebuilds the menu bar, after the recent folders changed. Menus belong to
+/// the main thread, and this is called from wherever a folder was opened.
+pub fn refresh(app: &AppHandle) {
+    let handle = app.clone();
+    let result = app.run_on_main_thread(move || match build(&handle) {
+        Ok(menu) => {
+            if let Err(err) = handle.set_menu(menu) {
+                log::warn!("cannot update the menu: {err}");
+            }
+        }
+        Err(err) => log::warn!("cannot rebuild the menu: {err}"),
+    });
+    if let Err(err) = result {
+        log::warn!("cannot update the menu: {err}");
+    }
+}
+
 /// Window-level items are handled here, since they must work even with no
 /// window open; everything else goes to the frontmost window.
 pub fn handle_event(app: &AppHandle, event: MenuEvent) {
@@ -216,6 +276,31 @@ pub fn handle_event(app: &AppHandle, event: MenuEvent) {
                 };
                 if let Err(err) = result {
                     log::error!("cannot open a window: {err}");
+                }
+            });
+        }
+        CLEAR_RECENT => {
+            if app.state::<Recents>().clear() {
+                refresh(app);
+            }
+        }
+        _ if id.starts_with(OPEN_RECENT) => {
+            let folder = std::path::PathBuf::from(&id[OPEN_RECENT.len()..]);
+            let replace = windows::frontmost_window(app).map(|w| w.label().to_owned());
+            let app = app.clone();
+            // Windows are created off the main thread (see commands.rs).
+            tauri::async_runtime::spawn(async move {
+                if !folder.is_dir() {
+                    app.state::<Recents>().remove(&folder);
+                    refresh(&app);
+                    log::warn!(
+                        "{} is gone; removed from the recent folders",
+                        folder.display()
+                    );
+                    return;
+                }
+                if let Err(err) = windows::open_folder(&app, &folder, replace.as_deref()) {
+                    log::error!("cannot open {}: {err}", folder.display());
                 }
             });
         }

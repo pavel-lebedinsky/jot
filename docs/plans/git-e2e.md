@@ -218,3 +218,17 @@ Each line is one action and what to see. "Terminal" means checking with `git` in
   read-only tab is not implemented; use Compare with Local instead. Tabs have no context menu.
 - HTTPS passwords are never asked for; configure a credential helper or use SSH.
 - No "set your name and email" helper when the identity is missing.
+
+## Appendix: File → Open Recent
+
+| #   | Do                                                | Expect                                                                                         |
+| --- | ------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| R1  | Fresh profile: File → Open Recent                 | One disabled line, "No Recent Folders".                                                        |
+| R2  | Open three folders with Open Folder…              | The submenu lists them newest first, by folder name.                                           |
+| R3  | Open the oldest through the submenu               | It comes to the top; if it is already open its window comes forward; a blank window is reused. |
+| R4  | Two folders both called `app` in different places | Both show `app — ~/path/to/parent` so they can be told apart.                                  |
+| R5  | Open 12 folders                                   | Only the 10 newest are listed.                                                                 |
+| R6  | Quit and relaunch                                 | The list is still there.                                                                       |
+| R7  | Rename a listed folder in Finder, then pick it    | Nothing opens; it disappears from the list.                                                    |
+| R8  | Clear Recent Folders                              | The submenu shows "No Recent Folders"; stays empty after a relaunch.                           |
+| R9  | Two windows open; open a folder in one            | The submenu is updated (the menu bar is shared on macOS).                                      |

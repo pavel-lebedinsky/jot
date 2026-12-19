@@ -13,6 +13,7 @@ mod ipc;
 mod launch;
 mod lifecycle;
 mod menu;
+mod recent;
 mod search;
 mod session;
 mod windows;
@@ -57,6 +58,8 @@ pub fn run() {
             let session_dir = data_dir.join(SESSION_DIR);
             log::info!("session directory: {}", session_dir.display());
             app.manage(WindowRegistry::load(session_dir));
+            app.manage(recent::Recents::load(&data_dir));
+            menu::refresh(app.handle());
             windows::restore_windows(app.handle())?;
 
             #[cfg(target_os = "macos")]

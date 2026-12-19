@@ -45,6 +45,10 @@ window closes:
 - **Open Folder** shows the folder in its own window, restoring the files it had open. If the
   folder is already open, its window comes forward. An empty window (one blank Untitled tab)
   is reused instead of being left behind.
+- **File → Open Recent** lists the last 10 folders you opened, newest first, each once, under
+  its folder name (with its location added when two share a name). Picking one behaves like
+  Open Folder. **Clear Recent Folders** empties the list. Folders that no longer exist are
+  left out, and removed when picked.
 - **Close Folder** puts the folder away with its tabs and leaves an empty window.
 - A folder window with no files open shows nothing but a few hints (Go to File, Open File,
   New Tab); closing its last tab leaves it that way instead of opening an empty Untitled
@@ -390,6 +394,7 @@ src-tauri/src/           Backend (Rust)
   windows.rs             Windows: which are open, closed, or folder workspaces; creating them
   dock.rs                The Dock icon's menu (macOS; the only module allowed `unsafe`)
   files.rs               UTF-8 reads with a size limit and file times; atomic writes
+  recent.rs              The recently opened folders behind File → Open Recent
   workspace.rs           Folder listing for the tree and Go to File (honours .gitignore)
   search.rs              Find in Files
   launch.rs              Files handed to the app before the UI is ready

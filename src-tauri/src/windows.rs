@@ -30,6 +30,8 @@ use crate::{
     error::{AppError, IoResultExt, Result},
     files,
     ipc::ExternalRequests,
+    menu,
+    recent::Recents,
     session::{Manifest, SessionStore},
 };
 
@@ -343,6 +345,9 @@ pub fn reopen_closed(app: &AppHandle) -> Result<()> {
 pub fn open_folder(app: &AppHandle, folder: &Path, replace: Option<&str>) -> Result<()> {
     let folder = fs::canonicalize(folder).unwrap_or_else(|_| folder.to_path_buf());
     let registry = registry(app);
+    if app.state::<Recents>().add(&folder) {
+        menu::refresh(app);
+    }
 
     let open_ids: Vec<String> = app
         .webview_windows()
