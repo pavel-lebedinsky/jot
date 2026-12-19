@@ -7,13 +7,14 @@ import type {
   ExternalRequest,
   FileContents,
   FileList,
+  FolderComparison,
   Manifest,
   RestoredSession,
   SearchResults,
   ViewState,
 } from "../core/types";
 import { DEFAULT_WORKSPACE } from "../core/types";
-import type { Backend, Dialogs, EditorPort, Location, StatusInfo } from "../ports";
+import type { Backend, Dialogs, EditorPort, Location, StatusInfo, TextRange } from "../ports";
 import type { PickerPort, PickItem, SidebarPort } from "../workspace";
 
 /** A disk with modification times, plus the session store. */
@@ -41,6 +42,9 @@ export class FakeBackend implements Backend {
   takeLaunchPaths = vi.fn(() => Promise.resolve<string[]>([]));
   gitHeadVersion = vi.fn((path: string) =>
     Promise.reject<string>(new Error(`${path} is not in a Git repository`)),
+  );
+  compareFolders = vi.fn((roots: string[]) =>
+    Promise.resolve<FolderComparison>({ files: [], truncated: roots.length === 0 }),
   );
   takeExternalRequest = vi.fn(() => Promise.resolve<ExternalRequest | null>(null));
   finishExternalRequest = vi.fn<(id: number, ok: boolean) => Promise<void>>(() =>
@@ -111,6 +115,8 @@ export class FakeEditor implements EditorPort {
   readonly views = new Map<string, ViewState>();
   readonly revealed: [string, Location][] = [];
   shown: string | null = null;
+  /** Selections by tab, as offsets into the tab's text. */
+  readonly selections = new Map<string, { from: number; to: number }>();
   /** Wired to App.onTextChanged by the test. */
   onChange: (id: string) => void = () => {};
 
@@ -122,6 +128,19 @@ export class FakeEditor implements EditorPort {
   show(id: string): void {
     this.shown = id;
   }
+  clear(): void {
+    this.shown = null;
+  }
+  getSelection(id: string): TextRange | null {
+    const range = this.selections.get(id);
+    if (!range || range.from === range.to) return null;
+    return { ...range, text: this.getText(id).slice(range.from, range.to) };
+  }
+  replaceRange = vi.fn((id: string, from: number, to: number, text: string) => {
+    const current = this.getText(id);
+    this.type(id, current.slice(0, from) + text + current.slice(to));
+  });
+  selectAll = vi.fn();
   close(id: string): void {
     this.texts.delete(id);
   }

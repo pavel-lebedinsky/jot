@@ -163,3 +163,26 @@ function lineStarts(lines: readonly string[]): number[] {
 export function withoutWhitespace(line: string): string {
   return line.replace(/\s+/g, " ").trim();
 }
+
+/**
+ * The line of the other list that lines up with `line`, given the matches
+ * between list `a` and list `b`: inside a run of equal lines the same line,
+ * inside a changed region the same distance into the other side's region
+ * (or its start, if that is shorter).
+ */
+export function mapLine(matches: readonly LineMatch[], line: number, from: "a" | "b"): number {
+  const to = from === "a" ? "b" : "a";
+  let sourceEnd = 0;
+  let targetEnd = 0;
+  for (const match of matches) {
+    const start = match[from];
+    if (line < start) {
+      const gap = match[to] - targetEnd;
+      return targetEnd + Math.min(line - sourceEnd, Math.max(0, gap - 1));
+    }
+    if (line < start + match.length) return match[to] + (line - start);
+    sourceEnd = start + match.length;
+    targetEnd = match[to] + match.length;
+  }
+  return targetEnd + (line - sourceEnd);
+}

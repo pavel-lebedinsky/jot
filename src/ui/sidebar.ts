@@ -9,12 +9,17 @@ import { basename, errorMessage } from "../core/text";
 import type { DirEntry, SearchQuery, SearchResults, SidebarView } from "../core/types";
 import type { Location } from "../ports";
 import type { SidebarPort } from "../workspace";
+import { TreeSelection } from "../core/treeselection";
+import type { TreeItem } from "../menus";
+import { chevronElement, fileIconElement, folderIconElement } from "./icons";
 import { appendHighlighted } from "./picker";
 
 export interface SidebarHandlers {
   listDir(path: string): Promise<DirEntry[]>;
   search(query: SearchQuery): Promise<SearchResults>;
   openFile(path: string, location?: Location): void;
+  /** Right-click on the file tree, with the selected rows in selection order. */
+  showContextMenu(selection: TreeItem[]): void;
   /** An activity bar button was clicked. */
   activateView(view: SidebarView): void;
   collapse(): void;
@@ -192,20 +197,50 @@ function activityButton(view: SidebarView, onClick: () => void): HTMLButtonEleme
   return created;
 }
 
-/** A lazily loaded tree: folders are listed when first expanded. */
+/**
+ * A lazily loaded tree: folders are listed when first expanded. Rows can be
+ * selected as in Finder (click, ⌘-click, ⇧-click); right-click shows the
+ * menu for the selection.
+ */
 class FileTree {
   readonly element = element("div", "file-tree");
   private root: string | null = null;
   private readonly expanded = new Set<string>();
+  private readonly selection = new TreeSelection();
+  /** Whether each shown row is a folder, in top-to-bottom order. */
+  private rows = new Map<string, boolean>();
   private activePath: string | null = null;
 
   constructor(private readonly handlers: SidebarHandlers) {
+    this.element.tabIndex = -1;
     this.element.addEventListener("click", (event) => {
-      const row = (event.target as HTMLElement).closest<HTMLElement>(".tree-row");
-      if (row?.dataset.path === undefined) return;
-      const path = row.dataset.path;
-      if (row.dataset.dir === "true") void this.toggle(path);
-      else handlers.openFile(path);
+      const path = rowPath(event);
+      if (path === null) return;
+      if (event.metaKey || event.ctrlKey) {
+        this.selection.toggle(path);
+      } else if (event.shiftKey) {
+        this.selection.extend(path, [...this.rows.keys()]);
+      } else {
+        this.selection.select(path);
+        if (this.rows.get(path) === true) void this.toggle(path);
+        else handlers.openFile(path);
+      }
+      this.renderSelection();
+    });
+    this.element.addEventListener("contextmenu", (event) => {
+      const path = rowPath(event);
+      if (path === null) return;
+      event.preventDefault();
+      if (!this.selection.has(path)) {
+        this.selection.select(path);
+        this.renderSelection();
+      }
+      handlers.showContextMenu(
+        this.selection.paths.map((selected) => ({
+          path: selected,
+          isDir: this.rows.get(selected) === true,
+        })),
+      );
     });
   }
 
@@ -213,6 +248,7 @@ class FileTree {
     if (root === this.root) return;
     this.root = root;
     this.expanded.clear();
+    this.selection.clear();
     if (root !== null) this.expanded.add(root);
     void this.refresh();
   }
@@ -229,13 +265,27 @@ class FileTree {
     const root = this.root;
     if (root === null) {
       this.element.replaceChildren();
+      this.rows = new Map();
       return;
     }
     const title = element("div", "tree-root");
     title.textContent = basename(root);
     title.title = root;
-    const list = await this.renderDir(root, 0);
-    if (root === this.root) this.element.replaceChildren(title, list);
+    const rows = new Map<string, boolean>();
+    const list = await this.renderDir(root, 0, rows);
+    if (root !== this.root) return;
+    this.rows = rows;
+    this.selection.retain(new Set(rows.keys()));
+    this.element.replaceChildren(title, list);
+    this.renderSelection();
+  }
+
+  private renderSelection(): void {
+    this.element.querySelectorAll<HTMLElement>(".tree-row").forEach((row) => {
+      const path = row.dataset.path ?? "";
+      row.classList.toggle("selected", this.selection.has(path));
+      row.setAttribute("aria-selected", String(this.selection.has(path)));
+    });
   }
 
   private async toggle(path: string): Promise<void> {
@@ -244,7 +294,11 @@ class FileTree {
     await this.refresh();
   }
 
-  private async renderDir(path: string, depth: number): Promise<HTMLElement> {
+  private async renderDir(
+    path: string,
+    depth: number,
+    rows: Map<string, boolean>,
+  ): Promise<HTMLElement> {
     const list = element("ul", "tree-list");
     let entries: DirEntry[];
     try {
@@ -256,25 +310,33 @@ class FileTree {
       return list;
     }
     for (const entry of entries) {
+      rows.set(entry.path, entry.isDir);
       const item = element("li");
       const row = element("div", "tree-row");
       row.dataset.path = entry.path;
       row.dataset.dir = String(entry.isDir);
-      row.style.paddingLeft = `${8 + depth * 14}px`;
+      row.style.paddingLeft = `${4 + depth * 16}px`;
       row.title = entry.path;
       row.classList.toggle("active", entry.path === this.activePath);
       const open = entry.isDir && this.expanded.has(entry.path);
-      const icon = element("span", "tree-icon");
-      icon.textContent = entry.isDir ? (open ? "▾" : "▸") : "";
       const name = element("span", "tree-name");
       name.textContent = entry.name;
-      row.append(icon, name);
+      row.append(
+        chevronElement(entry.isDir ? (open ? "open" : "closed") : "none"),
+        entry.isDir ? folderIconElement(open) : fileIconElement(entry.name),
+        name,
+      );
       item.append(row);
-      if (open) item.append(await this.renderDir(entry.path, depth + 1));
+      if (open) item.append(await this.renderDir(entry.path, depth + 1, rows));
       list.append(item);
     }
     return list;
   }
+}
+
+function rowPath(event: MouseEvent): string | null {
+  const row = (event.target as HTMLElement).closest<HTMLElement>(".tree-row");
+  return row?.dataset.path ?? null;
 }
 
 /** Find in Files: a query box with options, and results grouped by file. */

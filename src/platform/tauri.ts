@@ -1,6 +1,7 @@
 // Tauri implementations of the ports in `ports.ts`.
 
 import { invoke } from "@tauri-apps/api/core";
+import { Menu, MenuItem, PredefinedMenuItem } from "@tauri-apps/api/menu";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { readText } from "@tauri-apps/plugin-clipboard-manager";
 import { ask, confirm, message, open, save } from "@tauri-apps/plugin-dialog";
@@ -10,12 +11,13 @@ import type {
   ExternalRequest,
   FileContents,
   FileList,
+  FolderComparison,
   Manifest,
   RestoredSession,
   SearchQuery,
   SearchResults,
 } from "../core/types";
-import type { Backend, Clipboard, Dialogs, WindowPort } from "../ports";
+import type { Backend, Clipboard, ContextMenuPort, Dialogs, WindowPort } from "../ports";
 
 export const tauriBackend: Backend = {
   restoreSession: () => invoke<RestoredSession>("restore_session"),
@@ -38,6 +40,7 @@ export const tauriBackend: Backend = {
   reopenClosedWindow: () => invoke("reopen_closed_window"),
   openFolder: (folder, replaceBlank) => invoke("open_folder", { folder, replaceBlank }),
   closeFolder: () => invoke("close_folder"),
+  compareFolders: (roots) => invoke<FolderComparison>("compare_folders", { roots }),
   gitHeadVersion: (path) => invoke<string>("git_head_version", { path }),
   takeExternalRequest: () => invoke<ExternalRequest | null>("take_external_request"),
   finishExternalRequest: (id, ok) => invoke("finish_external_request", { id, ok }),
@@ -97,4 +100,34 @@ export const tauriWindow: WindowPort = {
 
 export const tauriClipboard: Clipboard = {
   readText: () => readText(),
+};
+
+/** The last context menu shown; released when the next one is built. */
+let lastMenu: Menu | null = null;
+
+export const tauriContextMenu: ContextMenuPort = {
+  async show(items) {
+    const native = { cut: "Cut", copy: "Copy", paste: "Paste" } as const;
+    const built: (MenuItem | PredefinedMenuItem)[] = [];
+    for (const item of items) {
+      if ("separator" in item) {
+        built.push(await PredefinedMenuItem.new({ item: "Separator" }));
+      } else if ("native" in item) {
+        built.push(await PredefinedMenuItem.new({ item: native[item.native] }));
+      } else {
+        built.push(
+          await MenuItem.new({
+            text: item.label,
+            enabled: item.enabled ?? true,
+            action: () => item.action(),
+          }),
+        );
+      }
+    }
+    const menu = await Menu.new({ items: built });
+    const previous = lastMenu;
+    lastMenu = menu;
+    if (previous) void previous.close();
+    await menu.popup();
+  },
 };

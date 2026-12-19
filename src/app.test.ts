@@ -345,6 +345,65 @@ describe("App", () => {
     });
   });
 
+  describe("folder windows", () => {
+    const folderWorkspace = {
+      folder: "/p",
+      sidebarVisible: true,
+      sidebarView: "files" as const,
+      sidebarWidth: null,
+    };
+
+    it("start with no tab instead of an empty Untitled one", async () => {
+      backend.session.workspace = folderWorkspace;
+      await app.start();
+      expect(titles()).toEqual([]);
+      expect(app.hasTabs).toBe(false);
+      expect(editor.shown).toBeNull();
+    });
+
+    it("drop a blank Untitled tab saved by an earlier version", async () => {
+      backend.session = {
+        workspace: folderWorkspace,
+        activeTabId: "u",
+        tabs: [
+          {
+            id: "u",
+            path: null,
+            content: "",
+            dirty: false,
+            diskModified: null,
+            selection: null,
+            scrollAnchor: null,
+          },
+          {
+            id: "a",
+            path: "/p/a.txt",
+            content: "A",
+            dirty: false,
+            diskModified: null,
+            selection: null,
+            scrollAnchor: null,
+          },
+        ],
+      };
+      await app.start();
+      expect(titles()).toEqual(["a.txt"]);
+      expect(editor.shown).toBe("a");
+    });
+
+    it("stay empty when the last tab is closed", async () => {
+      backend.session.workspace = folderWorkspace;
+      backend.touch("/p/a.txt", "A");
+      await app.start();
+      await app.openPath("/p/a.txt");
+      await app.closeTab();
+      expect(titles()).toEqual([]);
+      expect(editor.shown).toBeNull();
+      await app.flush();
+      expect(backend.lastManifest?.tabs).toEqual([]);
+    });
+  });
+
   describe("window", () => {
     it("is blank with only an empty Untitled tab and no folder", async () => {
       await app.start();
@@ -372,7 +431,7 @@ describe("App", () => {
         sidebarWidth: null,
       };
       await app.start();
-      expect(title).toBe("Untitled — jot — Jot");
+      expect(title).toBe("jot — Jot");
     });
   });
 

@@ -6,6 +6,7 @@ import "./styles.css";
 import { App } from "./app";
 import { Compare } from "./compare";
 import type { Settings } from "./core/settings";
+import { isCommandId } from "./commands";
 import { createCommandHandlers } from "./handlers";
 import {
   announceSettingsChanged,
@@ -16,7 +17,14 @@ import {
   onSettingsChanged,
   onWindowFocused,
 } from "./platform/events";
-import { tauriBackend, tauriClipboard, tauriDialogs, tauriWindow } from "./platform/tauri";
+import { editorMenu, treeMenu } from "./menus";
+import {
+  tauriBackend,
+  tauriClipboard,
+  tauriContextMenu,
+  tauriDialogs,
+  tauriWindow,
+} from "./platform/tauri";
 import { Preferences } from "./preferences";
 import { EditorHost } from "./ui/editor";
 import { Picker } from "./ui/picker";
@@ -75,6 +83,25 @@ async function main(): Promise<void> {
       listDir: (path) => backend.listDir(path),
       search: (query) => workspace.search(query),
       openFile: (path, location) => void app.openPath(path, location),
+      showContextMenu: (selection) =>
+        void tauriContextMenu.show(
+          treeMenu(
+            selection,
+            {
+              open: (paths) => {
+                void (async () => {
+                  for (const path of paths) await app.openPath(path);
+                })();
+              },
+              compareFiles: (paths) => void compare.files(paths),
+              compareFolders: (paths) => void compare.folders(paths),
+              compareWithClipboard: (path) => void compare.fileWithClipboard(path),
+              compareWithActiveTab: (path) => void compare.fileWithActiveTab(path),
+              reveal: (path) => void backend.revealInFileManager(path),
+            },
+            app.activeTab !== null,
+          ),
+        ),
       activateView: (view) => void workspace.activateView(view),
       collapse: () => {
         workspace.setSidebarVisible(false);
@@ -122,6 +149,39 @@ async function main(): Promise<void> {
   });
   await onMenuAction((id) => void handlers[id]());
   await onSettingsChanged(() => void preferences.reload());
+
+  // The editor's own menu, with comparisons; the clipboard is compared
+  // with the selection when there is one.
+  element("editor").addEventListener("contextmenu", (event) => {
+    const tab = app.activeTab;
+    if (tab === null) return;
+    event.preventDefault();
+    void tauriContextMenu.show(
+      editorMenu(
+        { hasSelection: editor.getSelection(tab.id) !== null, hasFile: tab.path !== null },
+        {
+          undo: () => editor.undo(),
+          redo: () => editor.redo(),
+          selectAll: () => editor.selectAll(),
+          compareWithClipboard: () => void compare.withClipboard(),
+          compareWithSaved: () => void compare.withSaved(),
+          compareWithLastCommit: () => void compare.withLastCommit(),
+        },
+      ),
+    );
+  });
+
+  // A folder window with every tab closed shows hints instead of an editor.
+  const empty = element("empty");
+  for (const hint of empty.querySelectorAll<HTMLButtonElement>("button[data-command]")) {
+    const command = hint.dataset.command;
+    hint.addEventListener("click", () => {
+      if (isCommandId(command)) void handlers[command]();
+    });
+  }
+  app.onTabsChanged(() => {
+    empty.hidden = app.hasTabs;
+  });
 
   await preferences.load();
   app.onTabsChanged((path) => sidebar.setActivePath(path));

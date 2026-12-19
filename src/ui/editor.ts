@@ -15,6 +15,7 @@ import {
   historyKeymap,
   indentWithTab,
   redo,
+  selectAll,
   undo,
 } from "@codemirror/commands";
 import {
@@ -37,6 +38,7 @@ import {
 } from "@codemirror/search";
 import {
   Annotation,
+  type ChangeSpec,
   Compartment,
   EditorSelection,
   EditorState,
@@ -63,7 +65,7 @@ import { DEFAULT_SETTINGS, type Settings } from "../core/settings";
 import { detectLineEnding, diffRange, normalizeNewlines, type LineEnding } from "../core/text";
 import { WheelZoom } from "../core/wheel-zoom";
 import type { ViewState } from "../core/types";
-import type { EditorPort, Location, StatusInfo } from "../ports";
+import type { EditorPort, Location, StatusInfo, TextRange } from "../ports";
 import type { SettingsTarget } from "../preferences";
 
 export interface EditorCallbacks {
@@ -293,14 +295,43 @@ export class EditorHost implements EditorPort, SettingsTarget {
 
   editText(id: string, content: string): void {
     const change = diffRange(this.stateOf(id).doc.toString(), normalizeNewlines(content));
-    if (change === null) return;
+    if (change !== null) this.userEdit(id, change);
+  }
+
+  replaceRange(id: string, from: number, to: number, text: string): void {
+    const length = this.stateOf(id).doc.length;
+    if (from < 0 || to > length || from > to) return;
+    this.userEdit(id, { from, to, insert: normalizeNewlines(text) });
+  }
+
+  getSelection(id: string): TextRange | null {
+    const state = this.stateOf(id);
+    const { from, to } = state.selection.main;
+    return from === to ? null : { from, to, text: state.doc.sliceString(from, to) };
+  }
+
+  /** Shows no tab: the window's last tab was closed and it has a folder. */
+  clear(): void {
+    this.stashActive();
+    this.activeId = null;
+    this.view.setState(EditorState.create({ doc: "" }));
+  }
+
+  selectAll(): void {
+    if (this.activeId === null) return;
+    selectAll(this.view);
+    this.view.focus();
+  }
+
+  /** Changes a tab's text as the user would, marking it unsaved. */
+  private userEdit(id: string, changes: ChangeSpec): void {
     if (id === this.activeId) {
-      this.view.dispatch({ changes: change, userEvent: "input.compare" });
+      this.view.dispatch({ changes, userEvent: "input.compare" });
       return;
     }
     // A background tab has no view to report the change, so do it here.
     const doc = this.doc(id);
-    doc.state = doc.state.update({ changes: change, userEvent: "input.compare" }).state;
+    doc.state = doc.state.update({ changes, userEvent: "input.compare" }).state;
     this.callbacks.onTextChanged(id);
   }
 
@@ -375,20 +406,22 @@ export class EditorHost implements EditorPort, SettingsTarget {
 
   // ------------------------------------------------------------ commands --
 
+  // With no tab shown (an empty folder window) there is nothing to act on.
+
   undo(): void {
-    undo(this.view);
+    if (this.activeId !== null) undo(this.view);
   }
 
   redo(): void {
-    redo(this.view);
+    if (this.activeId !== null) redo(this.view);
   }
 
   find(): void {
-    openSearchPanel(this.view);
+    if (this.activeId !== null) openSearchPanel(this.view);
   }
 
   goToLine(): void {
-    gotoLine(this.view);
+    if (this.activeId !== null) gotoLine(this.view);
   }
 
   focus(): void {

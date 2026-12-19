@@ -14,6 +14,13 @@
       <div id="main">
         <nav id="tabs" aria-label="Open files"></nav>
         <main id="editor"></main>
+        <div id="empty" hidden>
+          <p class="empty-title">No file is open</p>
+          <button type="button" data-command="quick_open">Go to File… <kbd>⌘P</kbd></button>
+          <button type="button" data-command="open">Open File… <kbd>⌘O</kbd></button>
+          <button type="button" data-command="new_tab">New Tab <kbd>⌘N</kbd></button>
+          <p class="empty-note">Or pick a file in the sidebar.</p>
+        </div>
         <section id="compare" aria-label="Compare" hidden></section>
       </div>
     </div>

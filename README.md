@@ -46,6 +46,9 @@ window closes:
   folder is already open, its window comes forward. An empty window (one blank Untitled tab)
   is reused instead of being left behind.
 - **Close Folder** puts the folder away with its tabs and leaves an empty window.
+- A folder window with no files open shows nothing but a few hints (Go to File, Open File,
+  New Tab); closing its last tab leaves it that way instead of opening an empty Untitled
+  tab. A window without a folder always keeps at least one tab.
 - Files opened from Finder, the Dock or `open -a Jot` go to the frontmost window. Menu
   commands and shortcuts act on the frontmost window.
 - Settings changed in one window (zoom, word wrap, settings.json) apply to all of them.
@@ -70,6 +73,12 @@ open that view, or click the active one to collapse the sidebar (the « button i
 does the same). **Drag** the sidebar's right edge to resize it, **double-click** the edge to
 reset its width, or drag it very narrow to collapse it. Each window remembers its sidebar's
 width and state.
+
+The **file tree** shows an icon for each kind of file in the theme's colors. Click a folder
+(or its arrow) to expand it. Select several rows as in Finder: **Cmd+click** adds or removes a
+row, **Shift+click** selects a range. **Right-click** shows what can be done with the
+selection: open files, compare two or three files or folders (see below), compare a file
+with the clipboard or with the active tab, or reveal it in Finder.
 
 ### Editing and view
 
@@ -100,17 +109,34 @@ This also works across restarts: a file changed while Jot was closed is noticed 
 
 **File → Compare** (or the command palette) shows a side-by-side diff of the current tab:
 
-| Compare with…     | Left               | Right             |
-| ----------------- | ------------------ | ----------------- |
-| Saved             | the file on disk   | your unsaved text |
-| Last Commit (Git) | the file in `HEAD` | your text         |
-| Clipboard         | your text          | the clipboard     |
-| File…             | your text          | another file      |
+| Compare with…     | Left                              | Right             |
+| ----------------- | --------------------------------- | ----------------- |
+| Saved             | the file on disk                  | your unsaved text |
+| Last Commit (Git) | the file in `HEAD`                | your text         |
+| Clipboard         | your text (or just the selection) | the clipboard     |
+| File…             | your text                         | another file      |
 
 Changes are highlighted down to the changed words. The arrows between the panes copy a
 change into your side, and you can edit your side directly; when the diff closes, your text
 goes back into the tab (as an unsaved change). **F7** / **Shift+F7** step through
 differences, **Esc** closes. "Ignore whitespace" and "Collapse unchanged" are in the toolbar.
+
+With text **selected**, Compare with Clipboard compares only the selection, and edits made in
+the diff replace the selection. The editor's **right-click menu** has Compare with Clipboard,
+Saved and Last Commit, next to Cut, Copy and Paste.
+
+From the **file tree's right-click menu** (select rows with Cmd+click or Shift+click first):
+
+- **Compare Files**: two files side by side, both editable, or three files with the middle one
+  as the reference and each outer file's differences from it highlighted. The order you
+  selected them in decides the order of the panes. Files open in a tab are compared with
+  their current (possibly unsaved) text; edits go back into the tab, opening the file in a
+  tab if it is not open yet. Nothing is saved to disk until you save the tab.
+- **Compare Folders**: two or three folders, listing every file that differs or exists in only
+  some of them (tick off "Only differences" to see identical files too). Double-click a file,
+  or select it and press Enter, to compare its versions; Esc goes back to the list. Like the
+  file tree and Find in Files, this skips hidden files and anything matched by `.gitignore`.
+- **Compare with Clipboard** / **Compare with Active Tab** for a single file.
 
 **Resolve Git Conflicts…** opens a file containing Git conflict markers in the three-way
 merge view: **yours | result | theirs**. Changes made on one side only are applied to the
@@ -247,12 +273,16 @@ src/                     Frontend (TypeScript)
   preferences.ts         Loading, applying and updating settings.json
   commands.ts            Every command id and title (shared with the native menu)
   handlers.ts            What each command does
+  menus.ts               What the file tree and editor context menus offer
   core/                  Pure logic, no DOM or Tauri imports, fully unit-tested
     tabs.ts              Tab list and active-tab rules
     persister.ts         Coalesced, ordered writes of the session to the backend
     disk.ts              Classifying a file's state on disk (changed, deleted, ...)
     fuzzy.ts             Fuzzy matching and ranking for the pickers
-    linediff.ts          Line diff (Myers), also for ignoring whitespace
+    linediff.ts          Line diff (Myers), also for ignoring whitespace and aligning panes
+    dircompare.ts        Describing folder comparison results
+    treeselection.ts     Finder-style multiple selection in the file tree
+    fileicons.ts         File tree icon for each kind of file
     merge3.ts            Three-way merge: one-sided changes vs conflicts
     conflicts.ts         Reading Git conflict markers
     settings.ts          Settings schema, validation and defaults
@@ -260,7 +290,8 @@ src/                     Frontend (TypeScript)
     types.ts             Data shapes shared with the Rust backend
   platform/              Tauri adapters: IPC commands, dialogs, window and app events
   ui/                    DOM: CodeMirror host, tab bar, sidebar, picker, status bar,
-                         diff view and three-way merge view
+                         icons, diff views (two and three files), merge view, folder
+                         comparison list
   testing/fakes.ts       In-memory fakes of the ports for controller tests
 scripts/                 Developer scripts (bash); see Development above
 src-tauri/src/           Backend (Rust)
@@ -276,6 +307,7 @@ src-tauri/src/           Backend (Rust)
   cli.rs                 The `jot` command line (open, diff, merge)
   ipc.rs                 Socket between the command line and the running app
   git.rs                 Reading a file's last committed version
+  dircompare.rs          Comparing two or three folders: which files differ or are missing
   lifecycle.rs           Close and quit handshakes: windows save before they go away
   menu.rs                Native menu bar
   error.rs               Error type, serialized to the frontend as { kind, message }

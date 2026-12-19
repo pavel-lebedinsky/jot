@@ -4,8 +4,11 @@ import { App } from "./app";
 import {
   Compare,
   type CompareViewPort,
+  type Diff3Request,
+  type Diff3Result,
   type DiffRequest,
   type DiffResult,
+  type FolderRequest,
   type MergeOutcome,
   type MergeRequest,
 } from "./compare";
@@ -21,6 +24,25 @@ class FakeView implements CompareViewPort {
     right: r.right.text,
   });
   answerMerge: (request: MergeRequest) => MergeOutcome = () => ({ applied: false, text: "" });
+  diff3: Diff3Request | null = null;
+  answerDiff3: (request: Diff3Request) => Diff3Result = (r) => [
+    r.panes[0].text,
+    r.panes[1].text,
+    r.panes[2].text,
+  ];
+  folders: FolderRequest | null = null;
+  /** What the user does in the folder list before closing it. */
+  browseFolders: (request: FolderRequest) => Promise<void> = () => Promise.resolve();
+
+  showDiff3(request: Diff3Request): Promise<Diff3Result> {
+    this.diff3 = request;
+    return Promise.resolve(this.answerDiff3(request));
+  }
+
+  showFolders(request: FolderRequest): Promise<void> {
+    this.folders = request;
+    return this.browseFolders(request);
+  }
 
   showDiff(request: DiffRequest): Promise<DiffResult> {
     this.diff = request;
@@ -149,6 +171,146 @@ describe("Compare", () => {
     view.isOpen = true;
     await compare.withSaved();
     expect(view.diff).toBeNull();
+  });
+
+  describe("selection and clipboard", () => {
+    it("compares only the selected text with the clipboard", async () => {
+      const id = await openFile("/p/a.txt", "one\ntwo\nthree\n");
+      editor.selections.set(id, { from: 4, to: 8 });
+      clipboardText = "TWO\r\n";
+
+      await compare.withClipboard();
+
+      expect(view.diff).toMatchObject({
+        left: { title: "a.txt (selection)", text: "two\n", editable: true },
+        right: { title: "Clipboard", text: "TWO\n" },
+      });
+    });
+
+    it("puts edits of the selection back in its place", async () => {
+      const id = await openFile("/p/a.txt", "one\ntwo\nthree\n");
+      editor.selections.set(id, { from: 4, to: 8 });
+      view.answerDiff = (r) => ({ left: "TWO\n", right: r.right.text });
+
+      await compare.withClipboard();
+
+      expect(editor.replaceRange).toHaveBeenCalledWith(id, 4, 8, "TWO\n");
+      expect(editor.getText(id)).toBe("one\nTWO\nthree\n");
+    });
+
+    it("compares a file that is not open with the clipboard", async () => {
+      backend.touch("/p/b.txt", "file");
+      clipboardText = "clip";
+      await compare.fileWithClipboard("/p/b.txt");
+      expect(view.diff).toMatchObject({
+        left: { title: "b.txt", text: "file", editable: true },
+        right: { text: "clip", editable: false },
+      });
+      expect(app.openTabs.map((tab) => tab.path)).not.toContain("/p/b.txt");
+    });
+
+    it("opens the file in a tab when it was edited in the diff", async () => {
+      backend.touch("/p/b.txt", "file");
+      view.answerDiff = (r) => ({ left: "changed", right: r.right.text });
+      await compare.fileWithClipboard("/p/b.txt");
+      const tab = app.openTabs.find((t) => t.path === "/p/b.txt");
+      expect(tab && editor.getText(tab.id)).toBe("changed");
+      // Unsaved: the file itself is untouched.
+      expect(backend.files.get("/p/b.txt")?.content).toBe("file");
+    });
+  });
+
+  describe("comparing files", () => {
+    it("compares two files, using the text of open tabs", async () => {
+      const id = await openFile("/p/a.txt", "saved");
+      editor.type(id, "unsaved");
+      backend.touch("/p/b.txt", "b");
+
+      await compare.files(["/p/a.txt", "/p/b.txt"]);
+
+      expect(view.diff).toMatchObject({
+        title: "a.txt ↔ b.txt",
+        left: { text: "unsaved", editable: true },
+        right: { text: "b", editable: true },
+      });
+    });
+
+    it("applies edits to whichever side changed", async () => {
+      backend.touch("/p/a.txt", "a");
+      backend.touch("/p/b.txt", "b");
+      view.answerDiff = () => ({ left: "a", right: "a" });
+
+      await compare.files(["/p/a.txt", "/p/b.txt"]);
+
+      expect(app.openTabs.map((tab) => tab.path)).toEqual(["/p/b.txt"]);
+      expect(editor.editText).toHaveBeenCalledOnce();
+    });
+
+    it("compares three files side by side", async () => {
+      for (const name of ["x", "y", "z"]) backend.touch(`/p/${name}`, name);
+      await compare.files(["/p/x", "/p/y", "/p/z"]);
+      expect(view.diff3?.panes.map((pane) => pane.text)).toEqual(["x", "y", "z"]);
+    });
+
+    it("compares a file with the active tab", async () => {
+      const id = await openFile("/p/a.txt", "mine");
+      backend.touch("/p/b.txt", "other");
+      await compare.fileWithActiveTab("/p/b.txt");
+      expect(view.diff).toMatchObject({
+        left: { title: "b.txt", text: "other", editable: false },
+        right: { text: "mine", editable: true },
+      });
+      expect(app.activeTab?.id).toBe(id);
+    });
+
+    it("stops if a file cannot be read", async () => {
+      backend.touch("/p/a.txt", "a");
+      await compare.files(["/p/a.txt", "/p/gone.txt"]);
+      expect(view.diff).toBeNull();
+      expect(dialogs.showError).toHaveBeenCalled();
+    });
+  });
+
+  describe("comparing folders", () => {
+    it("lists the comparison and opens a file pair, a missing side being empty", async () => {
+      backend.compareFolders.mockResolvedValue({
+        files: [
+          { path: "src/a.txt", groups: [0, 1] },
+          { path: "new.txt", groups: [null, 0] },
+        ],
+        truncated: false,
+      });
+      backend.touch("/x/left/src/a.txt", "old");
+      backend.touch("/x/right/src/a.txt", "new");
+      backend.touch("/x/right/new.txt", "added");
+      const opened: (DiffRequest | null)[] = [];
+      view.browseFolders = async (request) => {
+        await request.open({ path: "src/a.txt", groups: [0, 1] });
+        opened.push(view.diff);
+        await request.open({ path: "new.txt", groups: [null, 0] });
+        opened.push(view.diff);
+      };
+
+      await compare.folders(["/x/left", "/x/right"]);
+
+      expect(backend.compareFolders).toHaveBeenCalledWith(["/x/left", "/x/right"]);
+      expect(view.folders?.names).toEqual(["left", "right"]);
+      expect(opened[0]).toMatchObject({
+        left: { title: "left/src/a.txt", text: "old", editable: true },
+        right: { title: "right/src/a.txt", text: "new" },
+      });
+      expect(opened[1]).toMatchObject({
+        left: { title: "left: (missing)", text: "", editable: false },
+        right: { text: "added" },
+      });
+    });
+
+    it("reports folders that cannot be compared", async () => {
+      backend.compareFolders.mockRejectedValue(new Error("not a folder"));
+      await compare.folders(["/a", "/b"]);
+      expect(view.folders).toBeNull();
+      expect(dialogs.showError).toHaveBeenCalledWith("not a folder");
+    });
   });
 
   describe("resolve conflicts", () => {

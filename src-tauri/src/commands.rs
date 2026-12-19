@@ -13,6 +13,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Manager, State, WebviewWindow};
 
 use crate::{
+    dircompare,
     error::{AppError, IoResultExt, Result},
     files::{self, FileContents},
     git,
@@ -233,6 +234,12 @@ fn reveal(path: &Path) -> Result<()> {
         .status()
         .at(path)
         .map(drop)
+}
+
+/// Which files differ between two or three folders.
+#[tauri::command]
+pub async fn compare_folders(roots: Vec<PathBuf>) -> Result<dircompare::FolderComparison> {
+    blocking(move || dircompare::compare(&roots, dircompare::MAX_COMPARED_FILES)).await
 }
 
 /// `path` as of the last Git commit.

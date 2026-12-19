@@ -84,7 +84,10 @@ export class App {
       this.reportError(error);
     }
 
+    // A folder window with nothing open shows a hint, not an empty Untitled tab.
+    const folderWindow = session.workspace.folder !== null;
     for (const tab of session.tabs) {
+      if (folderWindow && tab.path === null && !tab.dirty && tab.content === "") continue;
       this.tabs.add({
         id: tab.id,
         path: tab.path,
@@ -97,12 +100,17 @@ export class App {
       });
     }
     this.workspaceState = session.workspace;
-    const activeId = session.activeTabId ?? this.tabs.all[0]?.id;
+    const restoredActive =
+      session.activeTabId === null ? undefined : this.tabs.get(session.activeTabId)?.id;
+    const activeId = restoredActive ?? this.tabs.all[0]?.id;
     this.started = true;
-    if (activeId === undefined) {
-      this.newTab();
-    } else {
+    if (activeId !== undefined) {
       this.activate(activeId);
+    } else if (folderWindow) {
+      this.deps.editor.clear();
+      this.render();
+    } else {
+      this.newTab();
     }
     return this.workspaceState;
   }
@@ -145,6 +153,11 @@ export class App {
     return tab ? { id: tab.id, title: tabTitle(tab.path), path: tab.path } : null;
   }
 
+  /** False in a folder window whose tabs were all closed. */
+  get hasTabs(): boolean {
+    return this.tabs.all.length > 0;
+  }
+
   get openTabs(): OpenTab[] {
     return this.tabs.all.map((tab) => ({ id: tab.id, title: tabTitle(tab.path), path: tab.path }));
   }
@@ -167,7 +180,8 @@ export class App {
     if (!tab) return;
     if (tab.dirty && !(await this.deps.dialogs.confirmDiscard(tabTitle(tab.path)))) return;
     this.removeTab(tab.id);
-    if (this.tabs.all.length === 0) this.newTab();
+    // A folder window may be left empty; a plain window always has a tab.
+    if (this.tabs.all.length === 0 && this.workspaceState.folder === null) this.newTab();
   }
 
   // ------------------------------------------------------- open & save --
@@ -335,6 +349,7 @@ export class App {
     const nextId = this.tabs.remove(id);
     this.deps.editor.close(id);
     if (nextId === null) {
+      this.deps.editor.clear();
       this.persister.stateChanged();
       this.render();
     } else {

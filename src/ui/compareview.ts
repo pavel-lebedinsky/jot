@@ -1,18 +1,24 @@
-// Shows a diff or merge over the tabs and editor of this window, one at a
-// time, and returns focus to the editor afterwards.
+// Shows diffs, merges and folder comparisons over the tabs and editor of
+// this window, and returns focus to the editor afterwards. Views stack: a
+// file opened from a folder comparison covers the list until it is closed.
 
 import type {
   CompareViewPort,
+  Diff3Request,
+  Diff3Result,
   DiffRequest,
   DiffResult,
+  FolderRequest,
   MergeOutcome,
   MergeRequest,
 } from "../compare";
+import { showDiff3 } from "./diff3view";
 import { showDiff } from "./diffview";
+import { showFolders } from "./folderview";
 import { type MergeEnvironment, showMerge } from "./mergeview";
 
 export class CompareView implements CompareViewPort {
-  private open = false;
+  private readonly layers: HTMLElement[] = [];
 
   constructor(
     private readonly host: HTMLElement,
@@ -23,26 +29,45 @@ export class CompareView implements CompareViewPort {
   }
 
   get isOpen(): boolean {
-    return this.open;
+    return this.layers.length > 0;
   }
 
   showDiff(request: DiffRequest): Promise<DiffResult> {
-    return this.around(() => showDiff(this.host, request, this.env));
+    return this.around((layer) => showDiff(layer, request, this.env));
+  }
+
+  showDiff3(request: Diff3Request): Promise<Diff3Result> {
+    return this.around((layer) => showDiff3(layer, request, this.env));
+  }
+
+  showFolders(request: FolderRequest): Promise<void> {
+    return this.around((layer) => showFolders(layer, request));
   }
 
   showMerge(request: MergeRequest): Promise<MergeOutcome> {
-    return this.around(() => showMerge(this.host, request, this.env));
+    return this.around((layer) => showMerge(layer, request, this.env));
   }
 
-  private async around<T>(show: () => Promise<T>): Promise<T> {
-    this.open = true;
+  private async around<T>(show: (layer: HTMLElement) => Promise<T>): Promise<T> {
+    const layer = document.createElement("div");
+    layer.className = "compare-layer";
+    const below = this.layers.at(-1);
+    if (below) below.hidden = true;
+    this.layers.push(layer);
+    this.host.append(layer);
     this.host.hidden = false;
     try {
-      return await show();
+      return await show(layer);
     } finally {
-      this.host.hidden = true;
-      this.open = false;
-      this.onClosed();
+      layer.remove();
+      this.layers.pop();
+      const uncovered = this.layers.at(-1);
+      if (uncovered) {
+        uncovered.hidden = false;
+      } else {
+        this.host.hidden = true;
+        this.onClosed();
+      }
     }
   }
 }

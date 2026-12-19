@@ -4,6 +4,7 @@
 import type {
   DirEntry,
   ExternalRequest,
+  FolderComparison,
   FileContents,
   FileList,
   Manifest,
@@ -37,12 +38,33 @@ export interface Backend {
   openFolder(folder: string, replaceBlank: boolean): Promise<void>;
   /** Puts this window's folder away, leaving an empty window. */
   closeFolder(): Promise<void>;
+  /** Which files differ between two or three folders. */
+  compareFolders(roots: string[]): Promise<FolderComparison>;
   /** `path` as of the last Git commit. */
   gitHeadVersion(path: string): Promise<string>;
   /** The diff or merge this window was opened for, if any. */
   takeExternalRequest(): Promise<ExternalRequest | null>;
   /** Reports the end of an external diff or merge; `ok` means a merge was saved. */
   finishExternalRequest(id: number, ok: boolean): Promise<void>;
+}
+
+/** An entry of a context menu. */
+export type MenuItem =
+  | { label: string; action: () => void; enabled?: boolean }
+  | { separator: true }
+  /** Cut, Copy and Paste as the system provides them. */
+  | { native: "cut" | "copy" | "paste" };
+
+export interface ContextMenuPort {
+  /** Shows a menu at the mouse pointer. */
+  show(items: MenuItem[]): Promise<void>;
+}
+
+/** The selected text of a tab; offsets count characters with `\n` line breaks. */
+export interface TextRange {
+  from: number;
+  to: number;
+  text: string;
 }
 
 export interface Clipboard {
@@ -93,6 +115,13 @@ export interface EditorPort {
   replaceText(id: string, content: string): void;
   /** Changes a tab's text as if the user had typed it (marks it unsaved). */
   editText(id: string, content: string): void;
+  /** Shows no tab at all (a folder window with nothing open). */
+  clear(): void;
+  /** The main selection of tab `id`, or `null` if nothing is selected. */
+  getSelection(id: string): TextRange | null;
+  /** Replaces part of a tab's text as if the user had typed it. */
+  replaceRange(id: string, from: number, to: number, text: string): void;
+  selectAll(): void;
   /** Selects `location` in tab `id` and scrolls it into view. */
   reveal(id: string, location: Location): void;
   getStatus(id: string): StatusInfo | null;

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { lineChanges, matchLines, withoutWhitespace, type LineMatch } from "./linediff";
+import { lineChanges, matchLines, withoutWhitespace, type LineMatch, mapLine } from "./linediff";
 
 /** Rebuilds the common lines from matches, and checks they really are equal. */
 function common(a: string[], b: string[], matches: LineMatch[]): string[] {
@@ -100,5 +100,27 @@ describe("lineChanges", () => {
 
   it("finds nothing in identical texts", () => {
     expect(lineChanges("same\n", "same\n")).toEqual([]);
+  });
+});
+
+describe("mapLine", () => {
+  // a: x 1 2 y   b: x 9 y z
+  const matches = matchLines(["x", "1", "2", "y"], ["x", "9", "y", "z"]);
+
+  it("maps equal lines to each other", () => {
+    expect(mapLine(matches, 0, "a")).toBe(0);
+    expect(mapLine(matches, 3, "a")).toBe(2);
+    expect(mapLine(matches, 2, "b")).toBe(3);
+  });
+
+  it("maps changed lines into the other side's changed region", () => {
+    expect(mapLine(matches, 1, "a")).toBe(1);
+    // The other region has one line only.
+    expect(mapLine(matches, 2, "a")).toBe(1);
+    expect(mapLine(matches, 1, "b")).toBe(1);
+  });
+
+  it("maps lines after the last match by their distance from it", () => {
+    expect(mapLine(matches, 3, "b")).toBe(4);
   });
 });

@@ -4,6 +4,7 @@
 mod cli;
 mod commands;
 #[cfg(target_os = "macos")]
+mod dircompare;
 mod dock;
 mod error;
 mod files;
@@ -119,6 +120,7 @@ pub fn run() {
             commands::close_folder,
             commands::window_flushed,
             commands::git_head_version,
+            commands::compare_folders,
             commands::take_external_request,
             commands::finish_external_request,
         ])

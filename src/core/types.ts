@@ -111,3 +111,16 @@ export interface SearchResults {
 export type ExternalRequest =
   | { kind: "diff"; id: number; left: string; right: string }
   | { kind: "merge"; id: number; local: string; base: string; remote: string; merged: string };
+
+/** A file found under two or three compared folders. */
+export interface ComparedFile {
+  /** Relative to each folder, with `/` separators. */
+  path: string;
+  /** Per folder: `null` where missing, else a group; equal groups mean identical contents. */
+  groups: (number | null)[];
+}
+
+export interface FolderComparison {
+  files: ComparedFile[];
+  truncated: boolean;
+}
