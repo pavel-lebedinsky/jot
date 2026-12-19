@@ -1,0 +1,354 @@
+# Jot
+
+A small, fast text editor that never loses your session. Every open tab — including unsaved
+text and untitled tabs — comes back after a restart, however the app was closed: the window's
+close button, Cmd+Q, the Dock's Quit, a crash, or a force-kill.
+
+Built with [Tauri 2](https://tauri.app) (Rust backend, system webview) and
+[CodeMirror 6](https://codemirror.net). The macOS app is about 5 MB.
+
+## Status
+
+Targeting macOS first. The code is cross-platform; Linux and Windows builds are checked in CI
+but not yet released.
+
+### Files and tabs
+
+| Feature                                                                                             | Shortcut                        |
+| --------------------------------------------------------------------------------------------------- | ------------------------------- |
+| New tab / Open files / Open folder                                                                  | Cmd+N / Cmd+O / Cmd+Shift+O     |
+| Save / Save As / Save All                                                                           | Cmd+S / Cmd+Shift+S / Cmd+Alt+S |
+| Close tab (asks before discarding unsaved changes)                                                  | Cmd+W, middle-click             |
+| Next / previous tab                                                                                 | Ctrl+Tab / Ctrl+Shift+Tab       |
+| Reveal the current file in Finder                                                                   | File menu                       |
+| Open from Finder ("Open With"), the Dock icon, drag and drop onto the window, or `open -a Jot file` | —                               |
+
+### Windows
+
+| Feature                                   | Shortcut                    |
+| ----------------------------------------- | --------------------------- |
+| New Window (also in the Dock icon's menu) | Cmd+Shift+N                 |
+| Close Window                              | Cmd+Shift+W, the red button |
+| Reopen Closed Window                      | Cmd+Shift+T                 |
+| Switch between windows                    | Window menu, Cmd+\`         |
+
+Each window is either a **folder workspace** or a plain window, and nothing is lost when a
+window closes:
+
+- **Closing the last window quits Jot.** Every window open at quit (Cmd+Q, the Dock's Quit,
+  or closing the last one) comes back on the next launch, with its folder, tabs and unsaved
+  text.
+- **Closing one of several windows** keeps its session. A folder window's tabs are remembered
+  for that folder and come back whenever the folder is opened again. Any closed window can
+  be brought back with Reopen Closed Window (the last 20 are remembered; folder workspaces are
+  kept regardless).
+- **Open Folder** shows the folder in its own window, restoring the files it had open. If the
+  folder is already open, its window comes forward. An empty window (one blank Untitled tab)
+  is reused instead of being left behind.
+- **Close Folder** puts the folder away with its tabs and leaves an empty window.
+- A folder window with no files open shows nothing but a few hints (Go to File, Open File,
+  New Tab); closing its last tab leaves it that way instead of opening an empty Untitled
+  tab. A window without a folder always keeps at least one tab.
+- Files opened from Finder, the Dock or `open -a Jot` go to the frontmost window. Menu
+  commands and shortcuts act on the frontmost window.
+- Settings changed in one window (zoom, word wrap, settings.json) apply to all of them.
+
+### Navigation and search
+
+| Feature                                                                 | Shortcut    |
+| ----------------------------------------------------------------------- | ----------- |
+| Go to File: fuzzy search over open tabs and every file in the folder    | Cmd+P       |
+| Command Palette: every command, searchable                              | Cmd+Shift+P |
+| Go to Line                                                              | Cmd+L       |
+| Find / replace in the current file                                      | Cmd+F       |
+| Find in Files: case, whole-word and regex options; honours `.gitignore` | Cmd+Shift+F |
+| Toggle the sidebar (file tree or search)                                | Cmd+\\      |
+| Show the file tree                                                      | Cmd+Shift+E |
+
+The sidebar belongs to **folder windows**; a window without a folder is a plain editor with
+no sidebar, and Toggle Sidebar, Show Files and Find in Files offer to open a folder instead.
+In a folder window, the **activity bar** on the left edge always shows Files and Search
+buttons: click one to
+open that view, or click the active one to collapse the sidebar (the « button in its header
+does the same). **Drag** the sidebar's right edge to resize it, **double-click** the edge to
+reset its width, or drag it very narrow to collapse it. Each window remembers its sidebar's
+width and state.
+
+The **file tree** shows an icon for each kind of file in the theme's colors. Click a folder
+(or its arrow) to expand it. Select several rows as in Finder: **Cmd+click** adds or removes a
+row, **Shift+click** selects a range. **Right-click** shows what can be done with the
+selection: open files, compare two or three files or folders (see below), compare a file
+with the clipboard or with the active tab, or reveal it in Finder.
+
+### Editing and view
+
+| Feature                                                                             | Shortcut                       |
+| ----------------------------------------------------------------------------------- | ------------------------------ |
+| Multiple cursors, bracket matching and closing, code folding, autocomplete of words | CodeMirror defaults (Cmd+D, …) |
+| Tab / Shift+Tab indent and outdent selections                                       | Tab / Shift+Tab                |
+| Syntax highlighting for ~100 languages, loaded lazily                               | —                              |
+| Zoom in / out / reset (also Cmd + scroll wheel or trackpad scroll)                  | Cmd+= / Cmd+- / Cmd+0          |
+| Word wrap                                                                           | Alt+Z                          |
+| Status bar: line and column, selection size, indentation, line endings, language    | —                              |
+
+### Changes made by other programs
+
+Open files are compared with the disk every 2 seconds while Jot is focused, and whenever it
+regains focus:
+
+- A tab **without** unsaved changes reloads silently, keeping the cursor and scroll position
+  (the reload can be undone).
+- A tab **with** unsaved changes asks: reload, or keep your version (saving then overwrites
+  the file).
+- A **deleted** file's tab keeps its text as unsaved changes and shows its name struck through,
+  so nothing is lost; saving recreates the file.
+
+This also works across restarts: a file changed while Jot was closed is noticed on launch.
+
+### Compare and merge
+
+**File → Compare** (or the command palette) shows a side-by-side diff of the current tab:
+
+| Compare with…     | Left                              | Right             |
+| ----------------- | --------------------------------- | ----------------- |
+| Saved             | the file on disk                  | your unsaved text |
+| Last Commit (Git) | the file in `HEAD`                | your text         |
+| Clipboard         | your text (or just the selection) | the clipboard     |
+| File…             | your text                         | another file      |
+
+Changes are highlighted down to the changed words. The arrows between the panes copy a
+change into your side, and you can edit your side directly; when the diff closes, your text
+goes back into the tab (as an unsaved change). **F7** / **Shift+F7** step through
+differences, **Esc** closes. "Ignore whitespace" and "Collapse unchanged" are in the toolbar.
+
+With text **selected**, Compare with Clipboard compares only the selection, and edits made in
+the diff replace the selection. The editor's **right-click menu** has Compare with Clipboard,
+Saved and Last Commit, next to Cut, Copy and Paste.
+
+From the **file tree's right-click menu** (select rows with Cmd+click or Shift+click first):
+
+- **Compare Files**: two files side by side, both editable, or three files with the middle one
+  as the reference and each outer file's differences from it highlighted. The order you
+  selected them in decides the order of the panes. Files open in a tab are compared with
+  their current (possibly unsaved) text; edits go back into the tab, opening the file in a
+  tab if it is not open yet. Nothing is saved to disk until you save the tab.
+- **Compare Folders**: two or three folders, listing every file that differs or exists in only
+  some of them (tick off "Only differences" to see identical files too). Double-click a file,
+  or select it and press Enter, to compare its versions; Esc goes back to the list. Like the
+  file tree and Find in Files, this skips hidden files and anything matched by `.gitignore`.
+- **Compare with Clipboard** / **Compare with Active Tab** for a single file.
+
+**Resolve Git Conflicts…** opens a file containing Git conflict markers in the three-way
+merge view: **yours | result | theirs**. Changes made on one side only are applied to the
+result automatically; conflicts are highlighted in red. For each conflict, **»** takes your
+version and **«** theirs (taking the other side too appends it), **✕** keeps the result as it
+is, or edit the result directly. **F7** / **Shift+F7** jump between unresolved conflicts;
+**Apply** puts the result into the tab (asking first if conflicts remain).
+
+#### Command line, `git difftool` and `git mergetool`
+
+The app's binary is also a command (macOS and Linux):
+
+```sh
+JOT=/Applications/Jot.app/Contents/MacOS/jot
+$JOT notes.txt                        # opens in the running Jot (or starts it)
+$JOT diff old.txt new.txt             # side-by-side diff; waits until it is closed
+$JOT merge LOCAL BASE REMOTE MERGED   # three-way merge; exits 0 once applied
+```
+
+To make Jot Git's diff and merge tool:
+
+```sh
+git config --global diff.tool jot
+git config --global difftool.jot.cmd '/Applications/Jot.app/Contents/MacOS/jot diff "$LOCAL" "$REMOTE"'
+git config --global merge.tool jot
+git config --global mergetool.jot.cmd '/Applications/Jot.app/Contents/MacOS/jot merge "$LOCAL" "$BASE" "$REMOTE" "$MERGED"'
+git config --global mergetool.jot.trustExitCode true
+```
+
+Then `git difftool` and `git mergetool` open each file in its own Jot window; applying a merge
+writes the file and tells Git it is resolved, cancelling leaves it unresolved.
+
+### Settings
+
+**Jot → Settings…** (Cmd+,) opens `settings.json` in a tab; saving it applies the changes.
+Zoom and word wrap menu commands update the same file.
+
+| Setting        | Default    | Values                                                    |
+| -------------- | ---------- | --------------------------------------------------------- |
+| `fontSize`     | `14`       | 8–40                                                      |
+| `fontFamily`   | `""`       | any CSS font family; empty uses the system monospace font |
+| `lineHeight`   | `1.5`      | 1–3                                                       |
+| `wordWrap`     | `false`    | `true` / `false`                                          |
+| `tabSize`      | `4`        | 1–16                                                      |
+| `insertSpaces` | `true`     | `true` indents with spaces, `false` with tabs             |
+| `lineNumbers`  | `true`     | `true` / `false`                                          |
+| `theme`        | `"system"` | `"system"`, `"light"` or `"dark"`                         |
+
+Invalid values are reported and replaced by their defaults. If the file is not valid JSON, the
+previous settings stay in effect and menu commands will not overwrite it until it is fixed.
+
+## Development
+
+Prerequisites: Node 22+, Rust (stable, via rustup) and the
+[Tauri prerequisites](https://tauri.app/start/prerequisites/) for your OS. The scripts below
+check for all of these and tell you how to fix anything missing.
+
+### Quick start
+
+```sh
+scripts/setup.sh --install-rust   # install dependencies (and Rust, if missing)
+scripts/dev.sh                    # run the app with hot reload
+```
+
+### Scripts
+
+Routine tasks are automated by the bash scripts in [`scripts/`](scripts). Run them from
+anywhere; each prints its full usage with `--help`. They work with the bash 3.2 that ships with
+macOS, find a rustup-installed Rust even if it is not on your `PATH`, and stop at the first
+error with a non-zero exit code.
+
+| Script                    | What it does                                                                                                                                                                                                                                                                                     |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `scripts/doctor.sh`       | Checks the environment: OS build tools, Node 22+, Rust with clippy and rustfmt, installed packages, versions in sync. Prints a fix for each problem.                                                                                                                                             |
+| `scripts/setup.sh`        | Installs npm packages exactly as locked, the Rust components and crates, then runs `doctor.sh`. `--install-rust` installs Rust if it is missing; `--update` upgrades dependencies and rewrites the lock files.                                                                                   |
+| `scripts/dev.sh`          | Runs the app in development mode: hot-reloaded frontend, backend rebuilt on change. Arguments after `--` go to `tauri dev`.                                                                                                                                                                      |
+| `scripts/check.sh`        | Runs everything CI runs and prints a summary: type-check, ESLint, Prettier and rustfmt, frontend tests, clippy, Rust tests, shellcheck. `--fix` applies automatic fixes first, `--skip-rust` skips the Rust checks, `--fail-fast` stops at the first failure.                                    |
+| `scripts/build.sh`        | Builds the optimized app for local use (`Jot.app` on macOS). `--debug` for a faster unoptimized build, `--target <triple>` to cross-compile.                                                                                                                                                     |
+| `scripts/run.sh`          | Runs the built app, building it first if needed. `--rebuild`, `--debug`, and `--foreground` (attach to the terminal and show log output).                                                                                                                                                        |
+| `scripts/package.sh`      | Runs the checks, then builds installers into `release/<version>/` with a `SHA256SUMS` file: `.dmg` and a zipped `.app` on macOS, `.deb`/`.rpm`/`.AppImage` on Linux, `.msi`/`.exe` on Windows. `--universal` builds one macOS app for Apple Silicon and Intel; `--skip-checks` skips the checks. |
+| `scripts/logs.sh`         | Shows the app's log. `-f` to follow, `-n <lines>`, `--path` to print the log directory.                                                                                                                                                                                                          |
+| `scripts/bump-version.sh` | Sets the version in all five files that record it. Takes `major`, `minor`, `patch` or an explicit `x.y.z`.                                                                                                                                                                                       |
+| `scripts/clean.sh`        | Deletes build outputs (`dist/`, `release/`, `src-tauri/target.noindex/`). `--deps` also removes `node_modules/`, `--session` deletes the saved session (asks first: it holds unsaved text), `--logs` deletes logs, `--all` does everything. `--dry-run` shows what would be deleted.             |
+
+### Common workflows
+
+```sh
+# Before committing
+scripts/check.sh --fix
+
+# Try the real optimized app, then watch its log
+scripts/run.sh --rebuild
+scripts/logs.sh -f
+
+# Test a first launch with no saved session
+scripts/clean.sh --session && scripts/run.sh
+
+# Cut a release
+scripts/bump-version.sh minor
+scripts/package.sh                # -> release/<version>/
+git commit -am "Release <version>" && git tag v<version>
+
+# Something is broken after pulling changes
+scripts/doctor.sh
+scripts/clean.sh --deps && scripts/setup.sh
+```
+
+### Distribution notes
+
+- **macOS signing.** `package.sh` produces an unsigned app unless Tauri's signing
+  environment variables are set (`APPLE_SIGNING_IDENTITY`, plus `APPLE_ID`, `APPLE_PASSWORD`
+  and `APPLE_TEAM_ID` for notarization); see
+  [Tauri's guide](https://tauri.app/distribute/sign/macos/). Other Macs block an unsigned app
+  until it is allowed in System Settings → Privacy & Security.
+- **Other platforms.** Each OS builds its own packages, so run `package.sh` on that OS. CI
+  does this on every push to `main` and uploads the packages as build artifacts.
+
+### npm scripts
+
+The scripts above cover everything, but the underlying npm scripts also work: `npm run app`
+(dev mode), `npm test`, `npm run test:watch`, `npm run lint`, `npm run typecheck`,
+`npm run format`, `npm run rust:test`, `npm run rust:lint`, and `npm run check` (runs
+`scripts/check.sh`).
+
+## Architecture
+
+```
+src/                     Frontend (TypeScript)
+  main.ts                Composition root: builds adapters, wires them into the controllers
+  ports.ts               Interfaces the controllers depend on (backend, dialogs, editor, UI)
+  app.ts                 One window: tabs, open/save, session persistence, changes on disk
+  workspace.ts           Open folder, sidebar, Go to File, Find in Files, external opens
+  compare.ts             What to compare or merge, and applying the outcome
+  preferences.ts         Loading, applying and updating settings.json
+  commands.ts            Every command id and title (shared with the native menu)
+  handlers.ts            What each command does
+  menus.ts               What the file tree and editor context menus offer
+  core/                  Pure logic, no DOM or Tauri imports, fully unit-tested
+    tabs.ts              Tab list and active-tab rules
+    persister.ts         Coalesced, ordered writes of the session to the backend
+    disk.ts              Classifying a file's state on disk (changed, deleted, ...)
+    fuzzy.ts             Fuzzy matching and ranking for the pickers
+    linediff.ts          Line diff (Myers), also for ignoring whitespace and aligning panes
+    dircompare.ts        Describing folder comparison results
+    treeselection.ts     Finder-style multiple selection in the file tree
+    fileicons.ts         File tree icon for each kind of file
+    merge3.ts            Three-way merge: one-sided changes vs conflicts
+    conflicts.ts         Reading Git conflict markers
+    settings.ts          Settings schema, validation and defaults
+    text.ts              Line endings, minimal text diffs, paths, error messages
+    types.ts             Data shapes shared with the Rust backend
+  platform/              Tauri adapters: IPC commands, dialogs, window and app events
+  ui/                    DOM: CodeMirror host, tab bar, sidebar, picker, status bar,
+                         icons, diff views (two and three files), merge view, folder
+                         comparison list
+  testing/fakes.ts       In-memory fakes of the ports for controller tests
+scripts/                 Developer scripts (bash); see Development above
+src-tauri/src/           Backend (Rust)
+  lib.rs                 App setup, plugins, window/exit/open event routing
+  commands.rs            IPC commands (thin; blocking I/O off the async runtime)
+  session.rs             A window's session store: manifest + per-tab unsaved buffers
+  windows.rs             Windows: which are open, closed, or folder workspaces; creating them
+  dock.rs                The Dock icon's menu (macOS; the only module allowed `unsafe`)
+  files.rs               UTF-8 reads with a size limit and file times; atomic writes
+  workspace.rs           Folder listing for the tree and Go to File (honours .gitignore)
+  search.rs              Find in Files
+  launch.rs              Files handed to the app before the UI is ready
+  cli.rs                 The `jot` command line (open, diff, merge)
+  ipc.rs                 Socket between the command line and the running app
+  git.rs                 Reading a file's last committed version
+  dircompare.rs          Comparing two or three folders: which files differ or are missing
+  lifecycle.rs           Close and quit handshakes: windows save before they go away
+  menu.rs                Native menu bar
+  error.rs               Error type, serialized to the frontend as { kind, message }
+```
+
+The controllers (`App`, `Workspace`, `Preferences`) talk to the outside world only through the
+interfaces in `ports.ts`, so their behaviour is tested with the fakes in `src/testing/`. The
+editor keeps one `EditorState` per tab, so undo history and cursor position survive tab
+switches. A test checks that every native menu item has a matching command, so the menu, the
+shortcuts and the command palette cannot drift apart.
+
+### How the session survives
+
+- **Continuous persistence.** Each edit marks the tab for saving; at most 300 ms later its
+  unsaved text is written to `buffers/<tab id>.txt` and the tab list to `manifest.json`, in
+  that order. Continuous typing does not postpone writes, so a crash loses at most ~300 ms.
+- **Location.** `~/Library/Application Support/dev.jot.editor/session/` on macOS (the platform
+  app-data directory elsewhere): `windows.json` lists open and closed windows and folder
+  workspaces, and `windows/<id>/` holds each window's manifest and buffers. A session from
+  before multiple windows is converted into a first window automatically.
+- **Atomic writes.** Files are written to a temp file, synced, then renamed into place, so a
+  file on disk is never half-written. Saving a user file keeps its permissions and follows
+  symlinks.
+- **Close and quit handshakes.** Before a window closes, or Jot quits from its own Quit
+  command (Cmd+Q) or by closing the last window, the backend asks each affected window to
+  save; each confirms with `window_flushed`, and a 3 s timeout guarantees progress. Quitting
+  from the Dock or logging out exits immediately (Tauri offers no hook there); the
+  continuous persistence above means at most the last ~300 ms of typing is at risk.
+- **Restore.** Clean tabs are re-read from disk (and dropped if the file is gone); dirty tabs
+  come from their buffer. A corrupt or newer-version manifest is moved aside, never
+  overwritten, and any unsaved buffers are recovered as Untitled tabs.
+- Line endings are detected per file and preserved on save.
+
+## Known limitations / next steps
+
+- Only UTF-8 text is supported; files over 64 MB are refused, and Find in Files skips files
+  over 4 MB and stops after 5,000 matches.
+- One folder per window; the same file open in two windows is not kept in sync between them.
+- `jot diff` / `jot merge` from the command line are not available on Windows yet.
+- No replace in files, no Git integration, no language-server features (go to definition,
+  diagnostics).
+- Release work for other platforms: code signing and notarization (macOS), installers and
+  signing (Windows), AppImage/deb testing (Linux), auto-update, and a single-instance lock so
+  `jot file` reuses the running app on Linux and Windows.

@@ -1,0 +1,111 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Jot",
+  "version": "0.1.0",
+  "identifier": "dev.jot.editor",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://localhost:1420",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "withGlobalTauri": false,
+    "security": {
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:"
+    },
+    "windows": []
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "category": "DeveloperTool",
+    "shortDescription": "A text editor that never loses your session",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "fileAssociations": [
+      {
+        "ext": ["txt", "text", "log", "md", "markdown", "rst", "adoc", "csv", "tsv"],
+        "name": "Text Document",
+        "role": "Editor",
+        "rank": "Alternate"
+      },
+      {
+        "ext": [
+          "json",
+          "jsonc",
+          "yaml",
+          "yml",
+          "toml",
+          "ini",
+          "cfg",
+          "conf",
+          "env",
+          "xml",
+          "plist",
+          "properties"
+        ],
+        "name": "Configuration File",
+        "role": "Editor",
+        "rank": "Alternate"
+      },
+      {
+        "ext": [
+          "js",
+          "mjs",
+          "cjs",
+          "ts",
+          "tsx",
+          "jsx",
+          "css",
+          "scss",
+          "html",
+          "htm",
+          "vue",
+          "svelte",
+          "py",
+          "rb",
+          "rs",
+          "go",
+          "java",
+          "kt",
+          "swift",
+          "c",
+          "h",
+          "cpp",
+          "hpp",
+          "cc",
+          "cs",
+          "php",
+          "sh",
+          "bash",
+          "zsh",
+          "fish",
+          "sql",
+          "lua",
+          "pl",
+          "r",
+          "dart",
+          "scala",
+          "ex",
+          "exs",
+          "hs",
+          "clj",
+          "gradle",
+          "dockerfile",
+          "makefile",
+          "cmake",
+          "tf"
+        ],
+        "name": "Source Code",
+        "role": "Editor",
+        "rank": "Alternate"
+      }
+    ]
+  }
+}

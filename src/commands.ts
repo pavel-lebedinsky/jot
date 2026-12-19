@@ -1,0 +1,55 @@
+// Every user-facing command. The same ids name the native menu items
+// (`src-tauri/src/menu.rs`; a test keeps the two in sync), so a command can
+// be run from the menu, its shortcut, or the command palette.
+
+export const COMMANDS = [
+  { id: "new_tab", title: "File: New Tab", shortcut: "⌘N" },
+  { id: "new_window", title: "File: New Window", shortcut: "⇧⌘N" },
+  { id: "open", title: "File: Open…", shortcut: "⌘O" },
+  { id: "open_folder", title: "File: Open Folder…", shortcut: "⇧⌘O" },
+  { id: "close_folder", title: "File: Close Folder" },
+  { id: "save", title: "File: Save", shortcut: "⌘S" },
+  { id: "save_as", title: "File: Save As…", shortcut: "⇧⌘S" },
+  { id: "save_all", title: "File: Save All", shortcut: "⌥⌘S" },
+  { id: "reveal_file", title: "File: Reveal in Finder" },
+  { id: "close_tab", title: "File: Close Tab", shortcut: "⌘W" },
+  { id: "compare_saved", title: "Compare: With Saved (unsaved changes)" },
+  { id: "compare_head", title: "Compare: With Last Commit (Git)" },
+  { id: "compare_clipboard", title: "Compare: With Clipboard" },
+  { id: "compare_file", title: "Compare: With File…" },
+  { id: "resolve_conflicts", title: "Compare: Resolve Git Conflicts…" },
+  { id: "close_window", title: "File: Close Window", shortcut: "⇧⌘W" },
+  { id: "reopen_closed_window", title: "File: Reopen Closed Window", shortcut: "⇧⌘T" },
+  { id: "undo", title: "Edit: Undo", shortcut: "⌘Z" },
+  { id: "redo", title: "Edit: Redo", shortcut: "⇧⌘Z" },
+  { id: "find", title: "Edit: Find…", shortcut: "⌘F" },
+  { id: "find_in_files", title: "Edit: Find in Files…", shortcut: "⇧⌘F" },
+  { id: "quick_open", title: "Go: Go to File…", shortcut: "⌘P" },
+  { id: "go_to_line", title: "Go: Go to Line…", shortcut: "⌘L" },
+  { id: "next_tab", title: "Go: Next Tab", shortcut: "⌃⇥" },
+  { id: "prev_tab", title: "Go: Previous Tab", shortcut: "⌃⇧⇥" },
+  { id: "command_palette", title: "View: Command Palette…", shortcut: "⇧⌘P" },
+  { id: "toggle_sidebar", title: "View: Toggle Sidebar", shortcut: "⌘\\" },
+  { id: "show_files", title: "View: Show Files", shortcut: "⇧⌘E" },
+  { id: "toggle_word_wrap", title: "View: Toggle Word Wrap", shortcut: "⌥Z" },
+  { id: "zoom_in", title: "View: Zoom In", shortcut: "⌘=" },
+  { id: "zoom_out", title: "View: Zoom Out", shortcut: "⌘-" },
+  { id: "zoom_reset", title: "View: Actual Size", shortcut: "⌘0" },
+  { id: "open_settings", title: "Preferences: Open Settings", shortcut: "⌘," },
+] as const satisfies readonly { id: string; title: string; shortcut?: string }[];
+
+export type CommandId = (typeof COMMANDS)[number]["id"];
+
+export interface CommandInfo {
+  id: CommandId;
+  title: string;
+  shortcut?: string;
+}
+
+export type CommandHandlers = Record<CommandId, () => void | Promise<void>>;
+
+const IDS: ReadonlySet<string> = new Set(COMMANDS.map((command) => command.id));
+
+export function isCommandId(value: unknown): value is CommandId {
+  return typeof value === "string" && IDS.has(value);
+}

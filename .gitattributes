@@ -1,0 +1,8 @@
+# Check out text files with LF line endings on every platform. Without this,
+# Git on Windows converts them to CRLF and the format check fails there.
+* text=auto eol=lf
+
+# Binary files: never touch their bytes.
+*.png binary
+*.ico binary
+*.icns binary

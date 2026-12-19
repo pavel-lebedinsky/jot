@@ -1,0 +1,503 @@
+// CodeMirror wrapper. One EditorView is shared by all tabs; each tab keeps
+// its own EditorState so undo history, selection and language survive
+// switching tabs, and remembers its scroll position separately because
+// scrolling belongs to the view, not the state.
+
+import {
+  autocompletion,
+  closeBrackets,
+  closeBracketsKeymap,
+  completionKeymap,
+} from "@codemirror/autocomplete";
+import {
+  defaultKeymap,
+  history,
+  historyKeymap,
+  indentWithTab,
+  redo,
+  selectAll,
+  undo,
+} from "@codemirror/commands";
+import {
+  bracketMatching,
+  defaultHighlightStyle,
+  foldGutter,
+  foldKeymap,
+  indentOnInput,
+  indentUnit,
+  LanguageDescription,
+  syntaxHighlighting,
+} from "@codemirror/language";
+import { languages } from "@codemirror/language-data";
+import {
+  gotoLine,
+  highlightSelectionMatches,
+  openSearchPanel,
+  search,
+  searchKeymap,
+} from "@codemirror/search";
+import {
+  Annotation,
+  type ChangeSpec,
+  Compartment,
+  EditorSelection,
+  EditorState,
+  Transaction,
+  type Extension,
+  type StateEffect,
+  type TransactionSpec,
+} from "@codemirror/state";
+import { oneDark } from "@codemirror/theme-one-dark";
+import {
+  crosshairCursor,
+  drawSelection,
+  dropCursor,
+  EditorView,
+  highlightActiveLine,
+  highlightActiveLineGutter,
+  highlightSpecialChars,
+  keymap,
+  lineNumbers,
+  rectangularSelection,
+} from "@codemirror/view";
+
+import { DEFAULT_SETTINGS, type Settings } from "../core/settings";
+import { detectLineEnding, diffRange, normalizeNewlines, type LineEnding } from "../core/text";
+import { WheelZoom } from "../core/wheel-zoom";
+import type { ViewState } from "../core/types";
+import type { EditorPort, Location, StatusInfo, TextRange } from "../ports";
+import type { SettingsTarget } from "../preferences";
+
+export interface EditorCallbacks {
+  /** The user changed the text of tab `id`. */
+  onTextChanged(id: string): void;
+  /** The cursor, selection or scroll position of tab `id` changed. */
+  onViewChanged(id: string): void;
+  /** Cmd + scroll wheel: change the font size by `steps` (positive enlarges). */
+  onZoom(steps: number): void;
+}
+
+/** Cmd on macOS, Ctrl elsewhere: the usual modifier for zooming with the wheel. */
+const isMac = navigator.userAgent.includes("Mac");
+function isZoomModifier(event: WheelEvent): boolean {
+  return isMac ? event.metaKey : event.ctrlKey;
+}
+
+interface Doc {
+  state: EditorState;
+  /** Line ending of the file, restored when the text is read back. */
+  lineEnding: LineEnding;
+  /** Text offset of the first visible line while the tab is in the background. */
+  scrollAnchor: number | null;
+  languageName: string | null;
+}
+
+/** Marks changes that came from disk rather than from the user. */
+const fromDisk = Annotation.define<boolean>();
+
+const layout = EditorView.theme({
+  "&": { height: "100%" },
+  ".cm-scroller": {
+    fontFamily: "var(--editor-font)",
+    fontSize: "var(--editor-font-size)",
+    lineHeight: "var(--editor-line-height)",
+  },
+});
+
+// Cmd+L is "Go to Line" in the menu; CodeMirror would select the line instead.
+const keys = keymap.of([
+  ...closeBracketsKeymap,
+  ...defaultKeymap.filter((binding) => binding.key !== "Mod-l"),
+  ...searchKeymap,
+  ...historyKeymap,
+  ...foldKeymap,
+  ...completionKeymap,
+  indentWithTab,
+]);
+
+/** Everything except the settings-dependent parts, which live in compartments. */
+const essentials: Extension = [
+  highlightSpecialChars(),
+  history(),
+  drawSelection(),
+  dropCursor(),
+  EditorState.allowMultipleSelections.of(true),
+  indentOnInput(),
+  syntaxHighlighting(defaultHighlightStyle, { fallback: true }),
+  bracketMatching(),
+  closeBrackets(),
+  autocompletion(),
+  rectangularSelection(),
+  crosshairCursor(),
+  highlightActiveLine(),
+  highlightSelectionMatches(),
+  search({ top: true }),
+  keys,
+  layout,
+];
+
+export class EditorHost implements EditorPort, SettingsTarget {
+  private readonly view: EditorView;
+  private readonly docs = new Map<string, Doc>();
+  private activeId: string | null = null;
+  private settings: Settings = { ...DEFAULT_SETTINGS };
+  private readonly darkMode = window.matchMedia("(prefers-color-scheme: dark)");
+
+  private readonly language = new Compartment();
+  private readonly theme = new Compartment();
+  private readonly gutters = new Compartment();
+  private readonly wrapping = new Compartment();
+  private readonly indentation = new Compartment();
+
+  constructor(
+    root: HTMLElement,
+    private readonly callbacks: EditorCallbacks,
+  ) {
+    this.view = new EditorView({ parent: root });
+    this.view.scrollDOM.addEventListener(
+      "scroll",
+      () => {
+        if (this.activeId !== null) this.callbacks.onViewChanged(this.activeId);
+      },
+      { passive: true },
+    );
+    this.darkMode.addEventListener("change", () => {
+      this.reconfigureAll([this.theme.reconfigure(this.themeExtension())]);
+    });
+
+    const wheelZoom = new WheelZoom();
+    root.addEventListener(
+      "wheel",
+      (event) => {
+        if (!isZoomModifier(event)) return;
+        // Zoom instead of scrolling.
+        event.preventDefault();
+        const steps = wheelZoom.feed(event.deltaY, event.deltaMode, event.timeStamp);
+        if (steps !== 0) this.callbacks.onZoom(steps);
+      },
+      { passive: false },
+    );
+  }
+
+  // ------------------------------------------------------------ settings --
+
+  applySettings(settings: Readonly<Settings>): void {
+    this.settings = { ...settings };
+    // On the document root so diff and merge panes use the same font.
+    const style = document.documentElement.style;
+    style.setProperty("--editor-font-size", `${settings.fontSize}px`);
+    style.setProperty("--editor-line-height", String(settings.lineHeight));
+    if (settings.fontFamily) style.setProperty("--editor-font", settings.fontFamily);
+    else style.removeProperty("--editor-font");
+
+    this.reconfigureAll([
+      this.theme.reconfigure(this.themeExtension()),
+      this.gutters.reconfigure(this.guttersExtension()),
+      this.wrapping.reconfigure(this.wrappingExtension()),
+      this.indentation.reconfigure(this.indentationExtension()),
+    ]);
+    this.view.requestMeasure();
+    if (this.activeId !== null) this.callbacks.onViewChanged(this.activeId);
+  }
+
+  private themeExtension(): Extension {
+    const dark =
+      this.settings.theme === "dark" || (this.settings.theme === "system" && this.darkMode.matches);
+    return dark ? oneDark : [];
+  }
+
+  private guttersExtension(): Extension {
+    return this.settings.lineNumbers
+      ? [lineNumbers(), foldGutter(), highlightActiveLineGutter()]
+      : [];
+  }
+
+  private wrappingExtension(): Extension {
+    return this.settings.wordWrap ? EditorView.lineWrapping : [];
+  }
+
+  private indentationExtension(): Extension {
+    const { tabSize, insertSpaces } = this.settings;
+    return [
+      EditorState.tabSize.of(tabSize),
+      indentUnit.of(insertSpaces ? " ".repeat(tabSize) : "\t"),
+    ];
+  }
+
+  // ---------------------------------------------------------------- tabs --
+
+  open(id: string, content: string, fileName: string | null, view: ViewState | null): void {
+    let state = EditorState.create({ doc: content, extensions: this.extensionsFor(id) });
+    const clamp = (pos: number) => Math.max(0, Math.min(pos, state.doc.length));
+    const selection = view?.selection ?? null;
+    if (selection !== null) {
+      state = state.update({
+        selection: EditorSelection.single(clamp(selection.anchor), clamp(selection.head)),
+      }).state;
+    }
+    const scrollAnchor = view?.scrollAnchor ?? null;
+    this.docs.set(id, {
+      state,
+      lineEnding: detectLineEnding(content),
+      scrollAnchor: scrollAnchor === null ? null : clamp(scrollAnchor),
+      languageName: null,
+    });
+    void this.loadLanguage(id, fileName);
+  }
+
+  show(id: string): void {
+    const doc = this.doc(id);
+    this.stashActive();
+    this.activeId = id;
+    this.view.setState(doc.state);
+    // Put the tab's saved top line back at the top; a tab never scrolled
+    // just keeps its cursor visible.
+    const scroll =
+      doc.scrollAnchor === null
+        ? EditorView.scrollIntoView(doc.state.selection.main.head, { y: "center" })
+        : EditorView.scrollIntoView(doc.scrollAnchor, { y: "start", yMargin: 0 });
+    this.view.dispatch({ effects: scroll });
+    this.view.focus();
+  }
+
+  close(id: string): void {
+    this.docs.delete(id);
+    if (this.activeId === id) this.activeId = null;
+  }
+
+  getText(id: string): string {
+    const { lineEnding } = this.doc(id);
+    const { doc } = this.stateOf(id);
+    return doc.sliceString(0, doc.length, lineEnding);
+  }
+
+  getViewState(id: string): ViewState {
+    if (!this.docs.has(id)) return { selection: null, scrollAnchor: null };
+    const { anchor, head } = this.stateOf(id).selection.main;
+    const scrollAnchor = id === this.activeId ? this.topVisiblePos() : this.doc(id).scrollAnchor;
+    return { selection: { anchor, head }, scrollAnchor };
+  }
+
+  setFileName(id: string, fileName: string): void {
+    void this.loadLanguage(id, fileName);
+  }
+
+  replaceText(id: string, content: string): void {
+    const doc = this.doc(id);
+    doc.lineEnding = detectLineEnding(content);
+    const change = diffRange(this.stateOf(id).doc.toString(), normalizeNewlines(content));
+    if (change === null) return;
+    this.applyTransaction(id, {
+      changes: change,
+      annotations: [fromDisk.of(true), Transaction.addToHistory.of(true)],
+    });
+  }
+
+  editText(id: string, content: string): void {
+    const change = diffRange(this.stateOf(id).doc.toString(), normalizeNewlines(content));
+    if (change !== null) this.userEdit(id, change);
+  }
+
+  replaceRange(id: string, from: number, to: number, text: string): void {
+    const length = this.stateOf(id).doc.length;
+    if (from < 0 || to > length || from > to) return;
+    this.userEdit(id, { from, to, insert: normalizeNewlines(text) });
+  }
+
+  getSelection(id: string): TextRange | null {
+    const state = this.stateOf(id);
+    const { from, to } = state.selection.main;
+    return from === to ? null : { from, to, text: state.doc.sliceString(from, to) };
+  }
+
+  /** Shows no tab: the window's last tab was closed and it has a folder. */
+  clear(): void {
+    this.stashActive();
+    this.activeId = null;
+    this.view.setState(EditorState.create({ doc: "" }));
+  }
+
+  selectAll(): void {
+    if (this.activeId === null) return;
+    selectAll(this.view);
+    this.view.focus();
+  }
+
+  /** Changes a tab's text as the user would, marking it unsaved. */
+  private userEdit(id: string, changes: ChangeSpec): void {
+    if (id === this.activeId) {
+      this.view.dispatch({ changes, userEvent: "input.compare" });
+      return;
+    }
+    // A background tab has no view to report the change, so do it here.
+    const doc = this.doc(id);
+    doc.state = doc.state.update({ changes, userEvent: "input.compare" }).state;
+    this.callbacks.onTextChanged(id);
+  }
+
+  /**
+   * Editor settings for the panes of the diff and merge views: the same
+   * theme, font, line numbers and indentation as the editor itself.
+   */
+  paneExtensions(editable: boolean): Extension[] {
+    return [
+      lineNumbers(),
+      highlightSpecialChars(),
+      drawSelection(),
+      syntaxHighlighting(defaultHighlightStyle, { fallback: true }),
+      layout,
+      this.themeExtension(),
+      this.wrappingExtension(),
+      this.indentationExtension(),
+      EditorState.readOnly.of(!editable),
+      EditorView.editable.of(editable),
+      editable
+        ? [
+            history(),
+            keymap.of([...defaultKeymap, ...historyKeymap, ...searchKeymap, indentWithTab]),
+          ]
+        : keymap.of(searchKeymap),
+      search({ top: true }),
+    ];
+  }
+
+  /** Syntax highlighting for `fileName`, loaded on demand. */
+  async languageFor(fileName: string | null): Promise<Extension> {
+    const description =
+      fileName === null ? null : LanguageDescription.matchFilename(languages, fileName);
+    try {
+      return description ? await description.load() : [];
+    } catch (error) {
+      console.warn(`cannot load language for ${fileName ?? "untitled"}`, error);
+      return [];
+    }
+  }
+
+  reveal(id: string, location: Location): void {
+    if (id !== this.activeId) this.show(id);
+    const { doc } = this.view.state;
+    const line = doc.line(Math.max(1, Math.min(location.line, doc.lines)));
+    const from = Math.min(line.from + location.column, line.to);
+    const to = Math.min(from + location.length, line.to);
+    this.view.dispatch({
+      selection: EditorSelection.single(from, to),
+      effects: EditorView.scrollIntoView(from, { y: "center" }),
+    });
+    this.view.focus();
+  }
+
+  getStatus(id: string): StatusInfo | null {
+    const doc = this.docs.get(id);
+    if (!doc) return null;
+    const state = this.stateOf(id);
+    const main = state.selection.main;
+    const line = state.doc.lineAt(main.head);
+    const { tabSize, insertSpaces } = this.settings;
+    return {
+      line: line.number,
+      column: main.head - line.from + 1,
+      selections: state.selection.ranges.length,
+      selectedChars: state.selection.ranges.reduce((sum, range) => sum + range.to - range.from, 0),
+      language: doc.languageName,
+      lineEnding: doc.lineEnding === "\r\n" ? "CRLF" : "LF",
+      indent: insertSpaces ? `Spaces: ${tabSize}` : `Tab Size: ${tabSize}`,
+    };
+  }
+
+  // ------------------------------------------------------------ commands --
+
+  // With no tab shown (an empty folder window) there is nothing to act on.
+
+  undo(): void {
+    if (this.activeId !== null) undo(this.view);
+  }
+
+  redo(): void {
+    if (this.activeId !== null) redo(this.view);
+  }
+
+  find(): void {
+    if (this.activeId !== null) openSearchPanel(this.view);
+  }
+
+  goToLine(): void {
+    if (this.activeId !== null) gotoLine(this.view);
+  }
+
+  focus(): void {
+    this.view.focus();
+  }
+
+  // ------------------------------------------------------------ internal --
+
+  private extensionsFor(id: string): Extension[] {
+    return [
+      essentials,
+      this.gutters.of(this.guttersExtension()),
+      this.wrapping.of(this.wrappingExtension()),
+      this.indentation.of(this.indentationExtension()),
+      this.language.of([]),
+      this.theme.of(this.themeExtension()),
+      EditorView.updateListener.of((update) => {
+        const external = update.transactions.some((tr) => tr.annotation(fromDisk) === true);
+        if (update.docChanged && !external) this.callbacks.onTextChanged(id);
+        else if (update.docChanged || update.selectionSet) this.callbacks.onViewChanged(id);
+      }),
+    ];
+  }
+
+  private async loadLanguage(id: string, fileName: string | null): Promise<void> {
+    const description =
+      fileName === null ? null : LanguageDescription.matchFilename(languages, fileName);
+    const support = await this.languageFor(fileName);
+    const doc = this.docs.get(id);
+    if (!doc) return;
+    doc.languageName = description?.name ?? null;
+    this.applyTransaction(id, { effects: this.language.reconfigure(support) });
+    if (id === this.activeId) this.callbacks.onViewChanged(id);
+  }
+
+  /** Applies a transaction to a tab whether or not it is the one on screen. */
+  private applyTransaction(id: string, spec: TransactionSpec): void {
+    if (id === this.activeId) {
+      this.view.dispatch(spec);
+      return;
+    }
+    const doc = this.docs.get(id);
+    if (doc) doc.state = doc.state.update(spec).state;
+  }
+
+  /** Applies effects to every tab, on screen or not. */
+  private reconfigureAll(effects: StateEffect<unknown>[]): void {
+    // The view only holds tab states, so updating every tab covers it.
+    for (const id of this.docs.keys()) this.applyTransaction(id, { effects });
+  }
+
+  private stashActive(): void {
+    const active = this.activeId === null ? undefined : this.docs.get(this.activeId);
+    if (!active) return;
+    active.state = this.view.state;
+    active.scrollAnchor = this.topVisiblePos();
+  }
+
+  /**
+   * Text offset of the first line at least half visible at the top of the
+   * viewport. Ignoring a sliver of the line above keeps save-and-restore
+   * stable instead of creeping up a line on every restart.
+   */
+  private topVisiblePos(): number {
+    const top = this.view.scrollDOM.scrollTop - this.view.documentPadding.top;
+    const probe = Math.max(0, top) + this.view.defaultLineHeight / 2;
+    return this.view.lineBlockAtHeight(probe).from;
+  }
+
+  private stateOf(id: string): EditorState {
+    return id === this.activeId ? this.view.state : this.doc(id).state;
+  }
+
+  private doc(id: string): Doc {
+    const doc = this.docs.get(id);
+    if (!doc) throw new Error(`no editor document for tab ${id}`);
+    return doc;
+  }
+}

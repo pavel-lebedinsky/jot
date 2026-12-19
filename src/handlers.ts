@@ -1,0 +1,90 @@
+// What each command does. Kept apart from `commands.ts` (the list of ids and
+// titles) so the list has no dependencies and the wiring is in one place.
+
+import type { App } from "./app";
+import type { Compare } from "./compare";
+import { COMMANDS, type CommandHandlers, type CommandId } from "./commands";
+import { errorMessage } from "./core/text";
+import type { Backend, Dialogs, EditorPort } from "./ports";
+import type { Preferences } from "./preferences";
+import type { PickerPort, Workspace } from "./workspace";
+
+export interface HandlerDeps {
+  app: App;
+  compare: Compare;
+  workspace: Workspace;
+  preferences: Preferences;
+  editor: EditorPort;
+  picker: PickerPort;
+  backend: Pick<
+    Backend,
+    "revealInFileManager" | "newWindow" | "closeWindow" | "reopenClosedWindow"
+  >;
+  dialogs: Pick<Dialogs, "showError">;
+}
+
+export function createCommandHandlers(deps: HandlerDeps): CommandHandlers {
+  const { app, workspace, preferences, editor } = deps;
+
+  const handlers: CommandHandlers = {
+    new_tab: () => app.newTab(),
+    new_window: () => deps.backend.newWindow(),
+    close_window: () => deps.backend.closeWindow(),
+    reopen_closed_window: () => deps.backend.reopenClosedWindow(),
+    open: () => app.openFiles(),
+    open_folder: () => workspace.openFolder(),
+    close_folder: () => workspace.closeFolder(),
+    save: async () => {
+      await app.save();
+    },
+    save_as: async () => {
+      await app.saveAs();
+    },
+    save_all: () => app.saveAll(),
+    reveal_file: async () => {
+      const path = app.activePath ?? workspace.folder;
+      if (path === null) return;
+      try {
+        await deps.backend.revealInFileManager(path);
+      } catch (error) {
+        void deps.dialogs.showError(errorMessage(error));
+      }
+    },
+    close_tab: () => app.closeTab(),
+    undo: () => editor.undo(),
+    redo: () => editor.redo(),
+    find: () => editor.find(),
+    find_in_files: () => workspace.findInFiles(),
+    quick_open: () => workspace.quickOpen(),
+    go_to_line: () => editor.goToLine(),
+    next_tab: () => app.cycleTabs(1),
+    prev_tab: () => app.cycleTabs(-1),
+    command_palette: async () => {
+      const id = await deps.picker.pick<CommandId>({
+        placeholder: "Run a command",
+        items: COMMANDS.filter((command) => command.id !== "command_palette").map((command) => ({
+          label: command.title,
+          ...("shortcut" in command ? { detail: command.shortcut } : {}),
+          value: command.id,
+        })),
+      });
+      if (id !== null) await handlers[id]();
+    },
+    compare_saved: () => deps.compare.withSaved(),
+    compare_head: () => deps.compare.withLastCommit(),
+    compare_clipboard: () => deps.compare.withClipboard(),
+    compare_file: () => deps.compare.withFile(),
+    resolve_conflicts: () => deps.compare.resolveConflicts(),
+    toggle_sidebar: () => workspace.toggleSidebar(),
+    show_files: () => workspace.setSidebarView("files"),
+    toggle_word_wrap: () => preferences.toggleWordWrap(),
+    zoom_in: () => preferences.zoomIn(),
+    zoom_out: () => preferences.zoomOut(),
+    zoom_reset: () => preferences.zoomReset(),
+    open_settings: async () => {
+      const path = preferences.settingsPath;
+      if (path !== null) await app.openPath(path);
+    },
+  };
+  return handlers;
+}

@@ -1,0 +1,455 @@
+// The application controller: owns the tab list and coordinates the editor,
+// tab bar, backend and session persistence. It depends only on the ports in
+// `ports.ts`, so it runs unchanged in tests with fakes.
+
+import { diskStatus } from "./core/disk";
+import { SessionPersister } from "./core/persister";
+import { TabList, type TabPatch } from "./core/tabs";
+import { basename, errorMessage, tabTitle } from "./core/text";
+import {
+  DEFAULT_WORKSPACE,
+  MANIFEST_VERSION,
+  type Manifest,
+  type RestoredSession,
+  type WorkspaceState,
+} from "./core/types";
+import type {
+  Backend,
+  Dialogs,
+  EditorPort,
+  Location,
+  StatusBarPort,
+  TabBarPort,
+  WindowPort,
+} from "./ports";
+
+export interface AppDeps {
+  backend: Backend;
+  dialogs: Dialogs;
+  editor: EditorPort;
+  tabBar: TabBarPort;
+  statusBar: StatusBarPort;
+  window: WindowPort;
+}
+
+export interface AppOptions {
+  /** Longest time an edit waits before it is saved to the session. */
+  persistDelayMs?: number;
+  newId?: () => string;
+}
+
+export interface OpenTab {
+  id: string;
+  title: string;
+  path: string | null;
+}
+
+export const DEFAULT_PERSIST_DELAY_MS = 300;
+
+export class App {
+  private readonly tabs: TabList;
+  private readonly persister: SessionPersister;
+  private readonly savedListeners: ((path: string) => void)[] = [];
+  private readonly activeListeners: ((path: string | null) => void)[] = [];
+  private workspaceState: WorkspaceState = DEFAULT_WORKSPACE;
+  private started = false;
+  private checkingDisk = false;
+
+  constructor(
+    private readonly deps: AppDeps,
+    options: AppOptions = {},
+  ) {
+    this.tabs = new TabList(options.newId);
+    this.persister = new SessionPersister(
+      deps.backend,
+      {
+        manifest: () => this.manifest(),
+        unsavedContent: (id) => (this.tabs.get(id)?.dirty ? deps.editor.getText(id) : null),
+      },
+      {
+        delayMs: options.persistDelayMs ?? DEFAULT_PERSIST_DELAY_MS,
+        onError: (error) => this.reportError(error),
+      },
+    );
+  }
+
+  // ------------------------------------------------------------ session --
+
+  /** Restores the previous session; resolves with its workspace state. */
+  async start(): Promise<WorkspaceState> {
+    let session: RestoredSession = { tabs: [], activeTabId: null, workspace: DEFAULT_WORKSPACE };
+    try {
+      session = await this.deps.backend.restoreSession();
+    } catch (error) {
+      this.reportError(error);
+    }
+
+    // A folder window with nothing open shows a hint, not an empty Untitled tab.
+    const folderWindow = session.workspace.folder !== null;
+    for (const tab of session.tabs) {
+      if (folderWindow && tab.path === null && !tab.dirty && tab.content === "") continue;
+      this.tabs.add({
+        id: tab.id,
+        path: tab.path,
+        dirty: tab.dirty,
+        diskModified: tab.diskModified,
+      });
+      this.deps.editor.open(tab.id, tab.content, fileName(tab.path), {
+        selection: tab.selection,
+        scrollAnchor: tab.scrollAnchor,
+      });
+    }
+    this.workspaceState = session.workspace;
+    const restoredActive =
+      session.activeTabId === null ? undefined : this.tabs.get(session.activeTabId)?.id;
+    const activeId = restoredActive ?? this.tabs.all[0]?.id;
+    this.started = true;
+    if (activeId !== undefined) {
+      this.activate(activeId);
+    } else if (folderWindow) {
+      this.deps.editor.clear();
+      this.render();
+    } else {
+      this.newTab();
+    }
+    return this.workspaceState;
+  }
+
+  get workspace(): WorkspaceState {
+    return this.workspaceState;
+  }
+
+  /** Records workspace changes (open folder, sidebar) in the session. */
+  updateWorkspace(patch: Partial<WorkspaceState>): void {
+    this.workspaceState = { ...this.workspaceState, ...patch };
+    this.persister.stateChanged();
+  }
+
+  /** Writes everything pending to the session, e.g. before the window closes. */
+  async flush(): Promise<void> {
+    // Before start() finishes there is no state worth saving, and saving
+    // an empty manifest would wipe the previous session.
+    if (this.started) await this.persister.flush();
+  }
+
+  /** True when the window shows nothing worth keeping: no folder, no files, no text. */
+  get isBlank(): boolean {
+    return (
+      this.workspaceState.folder === null &&
+      this.tabs.all.every(
+        (tab) => tab.path === null && !tab.dirty && this.deps.editor.getText(tab.id) === "",
+      )
+    );
+  }
+
+  // -------------------------------------------------------------- tabs --
+
+  get activePath(): string | null {
+    return this.tabs.active?.path ?? null;
+  }
+
+  get activeTab(): OpenTab | null {
+    const tab = this.tabs.active;
+    return tab ? { id: tab.id, title: tabTitle(tab.path), path: tab.path } : null;
+  }
+
+  /** False in a folder window whose tabs were all closed. */
+  get hasTabs(): boolean {
+    return this.tabs.all.length > 0;
+  }
+
+  get openTabs(): OpenTab[] {
+    return this.tabs.all.map((tab) => ({ id: tab.id, title: tabTitle(tab.path), path: tab.path }));
+  }
+
+  newTab(): void {
+    this.addTab(null, "", null);
+  }
+
+  selectTab(id: string): void {
+    if (id !== this.tabs.activeId) this.activate(id);
+  }
+
+  cycleTabs(offset: number): void {
+    const id = this.tabs.neighbourOfActive(offset);
+    if (id !== null) this.selectTab(id);
+  }
+
+  async closeTab(id = this.tabs.activeId): Promise<void> {
+    const tab = id === null ? undefined : this.tabs.get(id);
+    if (!tab) return;
+    if (tab.dirty && !(await this.deps.dialogs.confirmDiscard(tabTitle(tab.path)))) return;
+    this.removeTab(tab.id);
+    // A folder window may be left empty; a plain window always has a tab.
+    if (this.tabs.all.length === 0 && this.workspaceState.folder === null) this.newTab();
+  }
+
+  // ------------------------------------------------------- open & save --
+
+  async openFiles(): Promise<void> {
+    for (const path of await this.deps.dialogs.pickFilesToOpen()) {
+      await this.openPath(path);
+    }
+  }
+
+  /** Opens `path` (or switches to it) and optionally selects `location`. */
+  async openPath(path: string, location?: Location): Promise<void> {
+    const existing = this.tabs.findByPath(path);
+    if (existing) {
+      this.activate(existing.id);
+    } else {
+      let file;
+      try {
+        file = await this.deps.backend.readFile(path);
+      } catch (error) {
+        this.reportError(error);
+        return;
+      }
+      // The file may have been opened while it was being read.
+      const raced = this.tabs.findByPath(path);
+      if (raced) {
+        this.activate(raced.id);
+      } else {
+        const replaceable = this.blankActiveTab();
+        this.addTab(path, file.content, file.modified);
+        if (replaceable) this.removeTab(replaceable);
+      }
+    }
+    const activeId = this.tabs.activeId;
+    if (location && activeId !== null) this.deps.editor.reveal(activeId, location);
+  }
+
+  /** Saves the active tab; returns whether it was written. */
+  async save(id = this.tabs.activeId): Promise<boolean> {
+    const tab = id === null ? undefined : this.tabs.get(id);
+    if (!tab) return false;
+    if (tab.path === null) return this.saveAs(tab.id);
+    return this.writeTab(tab.id, tab.path);
+  }
+
+  async saveAs(id = this.tabs.activeId): Promise<boolean> {
+    const tab = id === null ? undefined : this.tabs.get(id);
+    if (!tab) return false;
+    const path = await this.deps.dialogs.pickSavePath(tab.path);
+    if (path === null) return false;
+    return this.writeTab(tab.id, path);
+  }
+
+  /** Saves every tab with unsaved changes that has a file. */
+  async saveAll(): Promise<void> {
+    for (const tab of this.tabs.all.filter((t) => t.dirty && t.path !== null)) {
+      await this.save(tab.id);
+    }
+  }
+
+  /** Calls `listener` with the path of every file saved. */
+  onFileSaved(listener: (path: string) => void): void {
+    this.savedListeners.push(listener);
+  }
+
+  /** Calls `listener` with the active tab's path whenever the tabs change. */
+  onTabsChanged(listener: (activePath: string | null) => void): void {
+    this.activeListeners.push(listener);
+  }
+
+  // ---------------------------------------------------- editor events --
+
+  /** Called by the editor whenever the user changes a tab's text. */
+  onTextChanged(id: string): void {
+    if (!this.tabs.get(id)?.dirty) {
+      this.tabs.update(id, { dirty: true });
+      this.render();
+    }
+    this.persister.contentChanged(id);
+    this.renderStatus();
+  }
+
+  /** Called by the editor whenever the cursor, selection or scroll position changes. */
+  onViewChanged(): void {
+    this.persister.stateChanged();
+    this.renderStatus();
+  }
+
+  // -------------------------------------------------- external changes --
+
+  /**
+   * Compares open files with the disk: reloads clean tabs that changed,
+   * asks before replacing unsaved edits, and keeps the text of deleted files
+   * as unsaved changes so it is not lost.
+   */
+  async checkDisk(): Promise<void> {
+    if (this.checkingDisk || !this.started) return;
+    this.checkingDisk = true;
+    try {
+      const tracked = this.tabs.all.filter((tab) => tab.path !== null);
+      if (tracked.length === 0) return;
+      const times = await this.deps.backend.statFiles(tracked.map((tab) => tab.path ?? ""));
+      for (const [index, snapshot] of tracked.entries()) {
+        const tab = this.tabs.get(snapshot.id);
+        // Skip tabs closed or saved elsewhere while we were waiting.
+        if (tab?.path !== snapshot.path) continue;
+        const current = times[index] ?? null;
+        switch (diskStatus(tab, current)) {
+          case "baseline":
+            this.tabs.update(tab.id, { diskModified: current });
+            break;
+          case "deleted":
+            this.updateTab(tab.id, { deleted: true, dirty: true });
+            this.persister.contentChanged(tab.id);
+            break;
+          case "changed":
+            await this.syncFromDisk(tab.id);
+            break;
+          case "unchanged":
+            break;
+        }
+      }
+    } catch (error) {
+      console.warn("cannot check files on disk", error);
+    } finally {
+      this.checkingDisk = false;
+    }
+  }
+
+  private async syncFromDisk(id: string): Promise<void> {
+    const path = this.tabs.get(id)?.path;
+    if (path === null || path === undefined) return;
+    let file;
+    try {
+      file = await this.deps.backend.readFile(path);
+    } catch (error) {
+      console.warn(`cannot reload ${path}`, error);
+      return;
+    }
+    const tab = this.tabs.get(id);
+    if (tab?.path !== path) return;
+
+    const synced: TabPatch = { diskModified: file.modified, deleted: false };
+    if (file.content === this.deps.editor.getText(id)) {
+      this.updateTab(id, { ...synced, dirty: false });
+    } else if (!tab.dirty || (await this.deps.dialogs.confirmReload(tabTitle(path)))) {
+      this.deps.editor.replaceText(id, file.content);
+      this.updateTab(id, { ...synced, dirty: false });
+    } else {
+      // Keep the user's version; saving it will overwrite the file.
+      this.updateTab(id, synced);
+    }
+    this.persister.contentChanged(id);
+  }
+
+  // ----------------------------------------------------------- internal --
+
+  private addTab(path: string | null, content: string, diskModified: number | null): void {
+    const tab = this.tabs.add({ path, dirty: false, diskModified });
+    this.deps.editor.open(tab.id, content, fileName(path), null);
+    this.activate(tab.id);
+  }
+
+  private removeTab(id: string): void {
+    const nextId = this.tabs.remove(id);
+    this.deps.editor.close(id);
+    if (nextId === null) {
+      this.deps.editor.clear();
+      this.persister.stateChanged();
+      this.render();
+    } else {
+      this.activate(nextId);
+    }
+  }
+
+  private activate(id: string): void {
+    this.tabs.activate(id);
+    this.deps.editor.show(id);
+    this.persister.stateChanged();
+    this.render();
+  }
+
+  private updateTab(id: string, patch: TabPatch): void {
+    this.tabs.update(id, patch);
+    this.render();
+  }
+
+  private async writeTab(id: string, path: string): Promise<boolean> {
+    const contents = this.deps.editor.getText(id);
+    let written;
+    try {
+      written = await this.deps.backend.writeFile(path, contents);
+    } catch (error) {
+      this.reportError(error);
+      return false;
+    }
+    const tab = this.tabs.get(id);
+    if (!tab) return true;
+    if (tab.path !== path) this.deps.editor.setFileName(id, basename(path));
+    // Text typed while the write was in flight is still unsaved.
+    const dirty = this.deps.editor.getText(id) !== contents;
+    this.updateTab(id, { path, dirty, deleted: false, diskModified: written.modified });
+    this.persister.stateChanged();
+    for (const listener of this.savedListeners) listener(path);
+    return true;
+  }
+
+  /** The active tab if it is an untouched empty Untitled tab. */
+  private blankActiveTab(): string | null {
+    const tab = this.tabs.active;
+    const blank =
+      tab !== undefined &&
+      tab.path === null &&
+      !tab.dirty &&
+      this.deps.editor.getText(tab.id) === "";
+    return blank ? tab.id : null;
+  }
+
+  private manifest(): Manifest {
+    return {
+      version: MANIFEST_VERSION,
+      activeTabId: this.tabs.activeId,
+      workspace: this.workspaceState,
+      tabs: this.tabs.all.map((tab) => ({
+        id: tab.id,
+        path: tab.path,
+        dirty: tab.dirty,
+        diskModified: tab.diskModified,
+        ...this.deps.editor.getViewState(tab.id),
+      })),
+    };
+  }
+
+  private render(): void {
+    this.deps.tabBar.render(
+      this.tabs.all.map((tab) => ({
+        id: tab.id,
+        title: tabTitle(tab.path),
+        tooltip:
+          tab.path === null ? tabTitle(null) : `${tab.path}${tab.deleted ? " (deleted)" : ""}`,
+        dirty: tab.dirty,
+        deleted: tab.deleted,
+      })),
+      this.tabs.activeId,
+    );
+    const active = this.tabs.active;
+    // With several windows, the folder name tells them apart.
+    const folder = this.workspaceState.folder;
+    const parts = [
+      active ? `${active.dirty ? "• " : ""}${tabTitle(active.path)}` : null,
+      folder === null ? null : basename(folder),
+      "Jot",
+    ];
+    this.deps.window.setTitle(parts.filter((part) => part !== null).join(" — "));
+    this.renderStatus();
+    for (const listener of this.activeListeners) listener(this.activePath);
+  }
+
+  private renderStatus(): void {
+    const id = this.tabs.activeId;
+    this.deps.statusBar.render(id === null ? null : this.deps.editor.getStatus(id));
+  }
+
+  private reportError(error: unknown): void {
+    void this.deps.dialogs.showError(errorMessage(error));
+  }
+}
+
+function fileName(path: string | null): string | null {
+  return path === null ? null : basename(path);
+}
