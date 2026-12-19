@@ -9,6 +9,7 @@ import { basename, errorMessage } from "../core/text";
 import type { DirEntry, SearchQuery, SearchResults, SidebarView } from "../core/types";
 import type { Location } from "../ports";
 import type { SidebarPort } from "../workspace";
+import { type GitStates, STATE_LABELS } from "../core/gitstatus";
 import { TreeSelection } from "../core/treeselection";
 import type { TreeItem } from "../menus";
 import { chevronElement, fileIconElement, folderIconElement } from "./icons";
@@ -117,6 +118,11 @@ export class Sidebar implements SidebarPort {
     this.tree.setActivePath(path);
   }
 
+  /** Colors the file tree by Git state; `null` removes the colors. */
+  setGitStates(states: GitStates | null): void {
+    this.tree.setGitStates(states);
+  }
+
   refresh(): void {
     if (this.view === "files") void this.tree.refresh();
   }
@@ -210,6 +216,7 @@ class FileTree {
   /** Whether each shown row is a folder, in top-to-bottom order. */
   private rows = new Map<string, boolean>();
   private activePath: string | null = null;
+  private git: GitStates | null = null;
 
   constructor(private readonly handlers: SidebarHandlers) {
     this.element.tabIndex = -1;
@@ -251,6 +258,22 @@ class FileTree {
     this.selection.clear();
     if (root !== null) this.expanded.add(root);
     void this.refresh();
+  }
+
+  setGitStates(states: GitStates | null): void {
+    this.git = states;
+    this.element
+      .querySelectorAll<HTMLElement>(".tree-row")
+      .forEach((row) => this.showGitState(row));
+  }
+
+  /** Marks a row with its Git state (a color) and says so in its tooltip. */
+  private showGitState(row: HTMLElement): void {
+    const path = row.dataset.path ?? "";
+    const state = this.git?.get(path) ?? null;
+    if (state === null) delete row.dataset.git;
+    else row.dataset.git = state;
+    row.title = state === null ? path : `${path}\n${STATE_LABELS[state]}`;
   }
 
   setActivePath(path: string | null): void {
@@ -316,7 +339,7 @@ class FileTree {
       row.dataset.path = entry.path;
       row.dataset.dir = String(entry.isDir);
       row.style.paddingLeft = `${4 + depth * 16}px`;
-      row.title = entry.path;
+      this.showGitState(row);
       row.classList.toggle("active", entry.path === this.activePath);
       const open = entry.isDir && this.expanded.has(entry.path);
       const name = element("span", "tree-name");

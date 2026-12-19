@@ -5,6 +5,7 @@ import type {
   DirEntry,
   ExternalRequest,
   FolderComparison,
+  GitStatus,
   FileContents,
   FileList,
   Manifest,
@@ -40,6 +41,8 @@ export interface Backend {
   closeFolder(): Promise<void>;
   /** Which files differ between two or three folders. */
   compareFolders(roots: string[]): Promise<FolderComparison>;
+  /** The Git status for `folder`; `null` if it is not in a repository. */
+  gitStatus(folder: string): Promise<GitStatus | null>;
   /** `path` as of the last Git commit. */
   gitHeadVersion(path: string): Promise<string>;
   /** The diff or merge this window was opened for, if any. */

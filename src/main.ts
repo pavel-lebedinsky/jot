@@ -4,6 +4,7 @@
 import "./styles.css";
 
 import { App } from "./app";
+import { Git } from "./git";
 import { Compare } from "./compare";
 import type { Settings } from "./core/settings";
 import { isCommandId } from "./commands";
@@ -52,6 +53,7 @@ async function main(): Promise<void> {
     onViewChanged: () => app.onViewChanged(),
     onZoom: (steps) => void preferences.zoomBy(steps),
   });
+  const statusBar = new StatusBar(element("status"));
   const app = new App({
     backend,
     dialogs,
@@ -60,7 +62,7 @@ async function main(): Promise<void> {
       onSelect: (id) => app.selectTab(id),
       onClose: (id) => void app.closeTab(id),
     }),
-    statusBar: new StatusBar(element("status")),
+    statusBar,
     window: tauriWindow,
   });
 
@@ -128,6 +130,14 @@ async function main(): Promise<void> {
       () => editor.focus(),
     ),
   });
+  const git = new Git({
+    backend,
+    folder: () => workspace.folder,
+    view: {
+      setStates: (states) => sidebar.setGitStates(states),
+      setBranch: (label, tooltip) => statusBar.setBranch(label, tooltip),
+    },
+  });
   const handlers = createCommandHandlers({
     compare,
     app,
@@ -187,6 +197,7 @@ async function main(): Promise<void> {
   app.onTabsChanged((path) => sidebar.setActivePath(path));
   await app.start();
   workspace.restore();
+  void git.refresh();
 
   app.onFileSaved((path) => {
     if (preferences.isSettingsFile(path)) {
@@ -194,6 +205,7 @@ async function main(): Promise<void> {
       void announceSettingsChanged();
     }
     sidebar.refresh();
+    void git.refresh();
   });
 
   // Files handed over from outside: queued at launch, then live.
@@ -209,6 +221,7 @@ async function main(): Promise<void> {
   await onWindowFocused(() => {
     void app.checkDisk();
     sidebar.refresh();
+    void git.refresh();
   });
   setInterval(() => {
     if (document.hasFocus()) void app.checkDisk();

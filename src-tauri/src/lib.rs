@@ -122,6 +122,7 @@ pub fn run() {
             commands::close_folder,
             commands::window_flushed,
             commands::git_head_version,
+            commands::git_status,
             commands::compare_folders,
             commands::take_external_request,
             commands::finish_external_request,

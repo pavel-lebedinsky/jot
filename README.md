@@ -169,6 +169,26 @@ git config --global mergetool.jot.trustExitCode true
 Then `git difftool` and `git mergetool` open each file in its own Jot window; applying a merge
 writes the file and tells Git it is resolved, cancelling leaves it unresolved.
 
+### Git
+
+In a folder inside a Git repository, Jot shows Git state (it needs `git` 2.25 or newer; without
+it, or outside a repository, none of this appears and nothing complains):
+
+- **File tree colors**: modified and renamed files blue, added green, untracked brown, deleted
+  red and struck through, conflicted red and bold, ignored gray and dimmed. Folders containing
+  changes are colored too, and everything inside an ignored folder is dimmed. Hover a row for
+  its state.
+- **Branch in the status bar**: `⎇ main* ↑2 ↓1` is the branch, `*` for uncommitted changes, and
+  commits ahead of / behind its upstream. A detached `HEAD` shows its commit.
+
+Jot runs the `git` command, so your own Git config, SSH keys and credential helpers apply.
+It never waits for a password prompt (`GIT_TERMINAL_PROMPT=0`) and never takes the index lock
+for status reads (`GIT_OPTIONAL_LOCKS=0`), so it does not get in the way of Git in a terminal.
+The status refreshes on start, when a file is saved and when the window gets focus.
+
+The plan for the rest (change markers, commit panel, branches, history) is in
+[`docs/plans/git.md`](docs/plans/git.md).
+
 ### Settings
 
 **Jot → Settings…** (Cmd+,) opens `settings.json` in a tab; saving it applies the changes.
@@ -272,6 +292,7 @@ src/                     Frontend (TypeScript)
   compare.ts             What to compare or merge, and applying the outcome
   preferences.ts         Loading, applying and updating settings.json
   commands.ts            Every command id and title (shared with the native menu)
+  git.ts                 Git state for the window's folder: refreshes, tree colors, branch
   handlers.ts            What each command does
   menus.ts               What the file tree and editor context menus offer
   core/                  Pure logic, no DOM or Tauri imports, fully unit-tested
@@ -281,6 +302,7 @@ src/                     Frontend (TypeScript)
     fuzzy.ts             Fuzzy matching and ranking for the pickers
     linediff.ts          Line diff (Myers), also for ignoring whitespace and aligning panes
     dircompare.ts        Describing folder comparison results
+    gitstatus.ts         Git status codes to tree states, folding to folders, branch label
     treeselection.ts     Finder-style multiple selection in the file tree
     fileicons.ts         File tree icon for each kind of file
     merge3.ts            Three-way merge: one-sided changes vs conflicts
@@ -306,7 +328,8 @@ src-tauri/src/           Backend (Rust)
   launch.rs              Files handed to the app before the UI is ready
   cli.rs                 The `jot` command line (open, diff, merge)
   ipc.rs                 Socket between the command line and the running app
-  git.rs                 Reading a file's last committed version
+  git/                   The `git` command: runner (lookup, timeouts, safe environment),
+                         status parsing, a file's last committed version
   dircompare.rs          Comparing two or three folders: which files differ or are missing
   lifecycle.rs           Close and quit handshakes: windows save before they go away
   menu.rs                Native menu bar

@@ -124,3 +124,29 @@ export interface FolderComparison {
   files: ComparedFile[];
   truncated: boolean;
 }
+
+export interface GitBranch {
+  /** `null` when `HEAD` is detached. */
+  name: string | null;
+  /** `null` before the first commit. */
+  oid: string | null;
+  upstream: string | null;
+  ahead: number;
+  behind: number;
+}
+
+export interface GitChangedFile {
+  /** Relative to the repository root, `/`-separated; folders end in `/`. */
+  path: string;
+  /** Git's two-letter code (index, working tree; `.` unchanged; `??` untracked; `!!` ignored). */
+  xy: string;
+  renamedFrom: string | null;
+}
+
+export interface GitStatus {
+  /** The repository's top folder, spelled like the opened folder. */
+  root: string;
+  branch: GitBranch;
+  files: GitChangedFile[];
+  truncated: boolean;
+}
