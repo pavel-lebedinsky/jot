@@ -48,14 +48,36 @@ pub struct RepoStatus {
     pub truncated: bool,
 }
 
-/// The status of the repository containing `folder`, or `None` if there is
-/// none (or Git is missing or too old): the Git features then stay out of the way.
-pub fn status(folder: &Path) -> Result<Option<RepoStatus>> {
-    if !runner::available() {
-        return Ok(None);
+/// What looking for a repository in a folder found.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum Detection {
+    Repository(RepoStatus),
+    /// The folder is not in a repository.
+    NotRepository,
+    /// Git cannot be used: missing, too old, or refusing the folder (say, for its owner).
+    Unavailable {
+        reason: String,
+    },
+}
+
+/// What is in the repository containing `folder`, if there is one.
+pub fn status(folder: &Path) -> Result<Detection> {
+    if let Err(reason) = runner::availability() {
+        return Ok(Detection::Unavailable {
+            reason: reason.clone(),
+        });
     }
-    let Ok(top) = runner::run(folder, &["rev-parse", "--show-toplevel"]) else {
-        return Ok(None);
+    let top = match runner::run(folder, &["rev-parse", "--show-toplevel"]) {
+        Ok(top) => top,
+        Err(error) if !folder.is_dir() || error.to_string().contains("not a git repository") => {
+            return Ok(Detection::NotRepository);
+        }
+        Err(error) => {
+            return Ok(Detection::Unavailable {
+                reason: error.to_string(),
+            });
+        }
     };
     let root = root_as_spelled(folder, Path::new(top.trim_end()));
 
@@ -74,7 +96,7 @@ pub fn status(folder: &Path) -> Result<Option<RepoStatus>> {
     let (branch, mut files) = parse(&String::from_utf8_lossy(&output));
     let truncated = files.len() > MAX_FILES;
     files.truncate(MAX_FILES);
-    Ok(Some(RepoStatus {
+    Ok(Detection::Repository(RepoStatus {
         root,
         branch,
         files,
@@ -186,6 +208,13 @@ mod tests {
     use super::*;
     use crate::git::testing::{commit_all, repo};
 
+    fn repository(folder: &Path) -> RepoStatus {
+        match status(folder).unwrap() {
+            Detection::Repository(found) => found,
+            other => panic!("expected a repository, got {other:?}"),
+        }
+    }
+
     fn paths(files: &[ChangedFile]) -> Vec<(&str, &str)> {
         files
             .iter()
@@ -261,7 +290,7 @@ mod tests {
         fs::write(root.join("sub/new.txt"), "n").unwrap();
         crate::git::run(root, &["mv", "old name.txt", "new name.txt"]).unwrap();
 
-        let status = status(root).unwrap().unwrap();
+        let status = repository(root);
 
         assert_eq!(status.root, root);
         assert!(status.branch.name.is_some());
@@ -294,7 +323,7 @@ mod tests {
         fs::create_dir_all(&sub).unwrap();
         fs::write(sub.join("f.txt"), "x").unwrap();
 
-        let status = status(&sub).unwrap().unwrap();
+        let status = repository(&sub);
 
         assert_eq!(status.root, dir.path());
         assert_eq!(paths(&status.files), vec![("deep/er/f.txt", "??")]);
@@ -303,8 +332,11 @@ mod tests {
     #[test]
     fn a_folder_outside_a_repository_has_no_status() {
         let dir = tempfile::tempdir().unwrap();
-        assert_eq!(status(dir.path()).unwrap(), None);
-        assert_eq!(status(&dir.path().join("missing")).unwrap(), None);
+        assert_eq!(status(dir.path()).unwrap(), Detection::NotRepository);
+        assert_eq!(
+            status(&dir.path().join("missing")).unwrap(),
+            Detection::NotRepository
+        );
     }
 
     #[test]
@@ -321,7 +353,7 @@ mod tests {
         commit_all(root, "main");
         assert!(crate::git::run(root, &["merge", "side"]).is_err());
 
-        let status = status(root).unwrap().unwrap();
+        let status = repository(root);
 
         assert_eq!(paths(&status.files), vec![("f.txt", "UU")]);
     }

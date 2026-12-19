@@ -150,3 +150,9 @@ export interface GitStatus {
   files: GitChangedFile[];
   truncated: boolean;
 }
+
+/** What looking for a Git repository in a folder found. */
+export type GitDetection =
+  | ({ kind: "repository" } & GitStatus)
+  | { kind: "notRepository" }
+  | { kind: "unavailable"; reason: string };

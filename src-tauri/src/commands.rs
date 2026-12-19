@@ -242,10 +242,9 @@ pub async fn compare_folders(roots: Vec<PathBuf>) -> Result<dircompare::FolderCo
     blocking(move || dircompare::compare(&roots, dircompare::MAX_COMPARED_FILES)).await
 }
 
-/// The Git status of the repository containing `folder`; `None` if there is
-/// none, or Git is missing.
+/// Whether `folder` is in a Git repository and, if so, its status.
 #[tauri::command]
-pub async fn git_status(folder: PathBuf) -> Result<Option<git::RepoStatus>> {
+pub async fn git_status(folder: PathBuf) -> Result<git::Detection> {
     blocking(move || git::status(&folder)).await
 }
 

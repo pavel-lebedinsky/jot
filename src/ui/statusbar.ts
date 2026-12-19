@@ -1,13 +1,19 @@
+import type { GitSummary } from "../core/gitstatus";
 import type { StatusBarPort, StatusInfo } from "../ports";
 
 export class StatusBar implements StatusBarPort {
   private readonly position = document.createElement("span");
   private readonly branch = document.createElement("span");
+  private readonly branchName = document.createElement("span");
+  private readonly branchCounts = document.createElement("span");
   private readonly details = document.createElement("span");
 
   constructor(root: HTMLElement) {
     this.details.className = "status-details";
     this.branch.className = "status-branch";
+    this.branchName.className = "status-branch-name";
+    this.branchCounts.className = "status-branch-counts";
+    this.branch.append(this.branchName, this.branchCounts);
     this.branch.hidden = true;
     const right = document.createElement("span");
     right.className = "status-right";
@@ -15,11 +21,12 @@ export class StatusBar implements StatusBarPort {
     root.append(this.position, right);
   }
 
-  /** Shows the Git branch, or nothing for `null` (not in a repository). */
-  setBranch(label: string | null, tooltip: string): void {
-    this.branch.hidden = label === null;
-    this.branch.textContent = label ?? "";
-    this.branch.title = tooltip;
+  /** Shows the Git branch; `null` hides it. */
+  setGitSummary(summary: GitSummary | null): void {
+    this.branch.hidden = summary === null;
+    this.branchName.textContent = summary?.name ?? "";
+    this.branchCounts.textContent = summary?.counts ?? "";
+    this.branch.title = summary?.tooltip ?? "";
   }
 
   render(status: StatusInfo | null): void {

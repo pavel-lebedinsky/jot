@@ -5,7 +5,7 @@ import type {
   DirEntry,
   ExternalRequest,
   FolderComparison,
-  GitStatus,
+  GitDetection,
   FileContents,
   FileList,
   Manifest,
@@ -43,8 +43,8 @@ export interface Backend {
   compareFolders(roots: string[]): Promise<FolderComparison>;
   /** What change markers compare `path` against, or `null` for no markers. */
   gitBaseText(path: string): Promise<string | null>;
-  /** The Git status for `folder`; `null` if it is not in a repository. */
-  gitStatus(folder: string): Promise<GitStatus | null>;
+  /** Whether `folder` is in a Git repository, and its status if so. */
+  gitStatus(folder: string): Promise<GitDetection>;
   /** `path` as of the last Git commit. */
   gitHeadVersion(path: string): Promise<string>;
   /** The diff or merge this window was opened for, if any. */

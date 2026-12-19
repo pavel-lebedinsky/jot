@@ -2,14 +2,15 @@
 // hands the result to the file tree and the status bar. Refreshes never
 // overlap; one requested during another runs right after it.
 
-import { branchLabel, branchTooltip, buildStates, type GitStates, isDirty } from "./core/gitstatus";
-import type { GitStatus } from "./core/types";
+import { buildStates, type GitStates, type GitSummary, summarize } from "./core/gitstatus";
+import type { GitDetection, GitStatus } from "./core/types";
 import type { Backend } from "./ports";
 
 export interface GitView {
-  /** `null` when the folder is not a repository. */
+  /** `null` when the folder has no repository. */
   setStates(states: GitStates | null): void;
-  setBranch(label: string | null, tooltip: string): void;
+  /** `null` when there is nothing to show: no folder, or no repository. */
+  setSummary(summary: GitSummary | null): void;
 }
 
 export interface GitDeps {
@@ -17,7 +18,7 @@ export interface GitDeps {
   /** The window's folder now. */
   folder(): string | null;
   view: GitView;
-  /** Called with every status read (`null`: not a repository). */
+  /** Called with every status read (`null`: no repository, or no folder). */
   onStatus?(status: GitStatus | null): void;
 }
 
@@ -65,18 +66,14 @@ export class Git {
     }
   }
 
-  private show(status: GitStatus | null): void {
-    this.deps.onStatus?.(status);
-    if (status === null) {
-      this.deps.view.setStates(null);
-      this.deps.view.setBranch(null, "");
-      return;
+  private show(detection: GitDetection | null): void {
+    if (detection?.kind === "unavailable") {
+      // Not shown, but a developer can find out why Git features are missing.
+      console.info(`Git is not used: ${detection.reason}`);
     }
-    const dirty = isDirty(status);
-    this.deps.view.setStates(buildStates(status));
-    this.deps.view.setBranch(
-      branchLabel(status.branch, dirty) + (status.truncated ? " (partial)" : ""),
-      branchTooltip(status.branch, dirty),
-    );
+    const repository = detection?.kind === "repository" ? detection : null;
+    this.deps.onStatus?.(repository);
+    this.deps.view.setStates(repository === null ? null : buildStates(repository));
+    this.deps.view.setSummary(detection === null ? null : summarize(detection));
   }
 }

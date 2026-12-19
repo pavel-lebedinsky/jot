@@ -11,9 +11,6 @@ use serde::Serialize;
 
 use crate::error::{IoResultExt, Result};
 
-/// Never shown in the sidebar: version-control internals and Finder litter.
-const ALWAYS_HIDDEN: &[&str] = &[".git", ".DS_Store"];
-
 /// Quick Open stops collecting files after this many.
 pub const MAX_LISTED_FILES: usize = 50_000;
 
@@ -33,20 +30,17 @@ pub struct FileList {
     pub truncated: bool,
 }
 
-/// The entries of one directory: folders first, then files, each sorted
-/// case-insensitively. Symlinks to folders count as folders.
+/// The entries of one directory, hidden ones included: folders first, then
+/// files, each sorted case-insensitively. Symlinks to folders count as folders.
 pub fn list_dir(path: &Path) -> Result<Vec<DirEntry>> {
     let mut entries: Vec<DirEntry> = fs::read_dir(path)
         .at(path)?
         .flatten()
-        .filter_map(|entry| {
+        .map(|entry| {
             let name = entry.file_name().to_string_lossy().into_owned();
-            if ALWAYS_HIDDEN.contains(&name.as_str()) {
-                return None;
-            }
             let path = entry.path();
             let is_dir = fs::metadata(&path).is_ok_and(|meta| meta.is_dir());
-            Some(DirEntry { name, path, is_dir })
+            DirEntry { name, path, is_dir }
         })
         .collect();
     entries.sort_by(|a, b| {
@@ -114,7 +108,7 @@ mod tests {
     }
 
     #[test]
-    fn lists_folders_first_then_files_case_insensitively() {
+    fn lists_folders_first_then_files_case_insensitively_including_hidden_ones() {
         let dir = tree(&[
             "b.txt",
             "A.txt",
@@ -131,8 +125,10 @@ mod tests {
         assert_eq!(
             names,
             vec![
+                (".git".into(), true),
                 ("Alpha".into(), true),
                 ("zeta".into(), true),
+                (".DS_Store".into(), false),
                 ("A.txt".into(), false),
                 ("b.txt".into(), false),
             ]

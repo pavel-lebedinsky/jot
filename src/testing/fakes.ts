@@ -8,7 +8,7 @@ import type {
   FileContents,
   FileList,
   FolderComparison,
-  GitStatus,
+  GitDetection,
   Manifest,
   RestoredSession,
   SearchResults,
@@ -45,7 +45,9 @@ export class FakeBackend implements Backend {
     Promise.reject<string>(new Error(`${path} is not in a Git repository`)),
   );
   gitBaseText = vi.fn<(path: string) => Promise<string | null>>(() => Promise.resolve(null));
-  gitStatus = vi.fn<(folder: string) => Promise<GitStatus | null>>(() => Promise.resolve(null));
+  gitStatus = vi.fn<(folder: string) => Promise<GitDetection>>(() =>
+    Promise.resolve({ kind: "notRepository" }),
+  );
   compareFolders = vi.fn((roots: string[]) =>
     Promise.resolve<FolderComparison>({ files: [], truncated: roots.length === 0 }),
   );

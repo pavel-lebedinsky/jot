@@ -746,11 +746,28 @@ mark {
 
 .status-right {
   display: flex;
+  flex: 0 1 auto;
   gap: 16px;
   min-width: 0;
 }
 
+/* A long branch name is cut short; the ahead/behind counts stay. */
 .status-branch {
+  display: flex;
+  flex: 0 1 auto;
+  gap: 6px;
+  min-width: 0;
+  max-width: 45vw;
+  color: var(--text);
+}
+
+.status-branch-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.status-branch-counts {
   flex: none;
 }
 

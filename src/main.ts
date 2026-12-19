@@ -140,7 +140,7 @@ async function main(): Promise<void> {
     onStatus: (status) => void changes.sync(status),
     view: {
       setStates: (states) => sidebar.setGitStates(states),
-      setBranch: (label, tooltip) => statusBar.setBranch(label, tooltip),
+      setSummary: (summary) => statusBar.setGitSummary(summary),
     },
   });
   const handlers = createCommandHandlers({

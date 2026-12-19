@@ -74,7 +74,8 @@ does the same). **Drag** the sidebar's right edge to resize it, **double-click**
 reset its width, or drag it very narrow to collapse it. Each window remembers its sidebar's
 width and state.
 
-The **file tree** shows an icon for each kind of file in the theme's colors. Click a folder
+The **file tree** lists everything in a folder, hidden files and folders such as `.git` and
+`.DS_Store` included (Go to File and Find in Files still skip hidden and ignored files). It shows an icon for each kind of file in the theme's colors. Click a folder
 (or its arrow) to expand it. Select several rows as in Finder: **Cmd+click** adds or removes a
 row, **Shift+click** selects a range. **Right-click** shows what can be done with the
 selection: open files, compare two or three files or folders (see below), compare a file
@@ -171,15 +172,17 @@ writes the file and tells Git it is resolved, cancelling leaves it unresolved.
 
 ### Git
 
-In a folder inside a Git repository, Jot shows Git state (it needs `git` 2.25 or newer; without
-it, or outside a repository, none of this appears and nothing complains):
+In a folder inside a Git repository, Jot shows Git state (it needs `git` 2.25 or newer):
 
 - **File tree colors**: modified and renamed files blue, added green, untracked brown, deleted
   red and struck through, conflicted red and bold, ignored gray and dimmed. Folders containing
   changes are colored too, and everything inside an ignored folder is dimmed. Hover a row for
   its state.
-- **Branch in the status bar**: `⎇ main* ↑2 ↓1` is the branch, `*` for uncommitted changes, and
-  commits ahead of / behind its upstream. A detached `HEAD` shows its commit.
+- **Branch in the status bar**: `⎇ main* ↑2 ↓1` is the branch, `*` for uncommitted changes, and commits ahead of / behind its upstream. A long name is cut short with an ellipsis (hover for
+  the whole name); the counts always stay visible. A detached
+  `HEAD` shows its commit. Outside a repository nothing is shown. If Git cannot be used (not
+  installed, older than 2.25, or refusing the folder) nothing is shown either; the reason is
+  written to the developer console.
 
 - **Change markers** beside the line numbers show how the file differs from its last commit:
   a green bar for added lines, a blue bar for changed lines, a small red triangle where lines

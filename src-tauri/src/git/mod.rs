@@ -9,7 +9,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-pub use status::{RepoStatus, status};
+pub use status::{Detection, status};
 
 use crate::error::{AppError, IoResultExt, Result};
 use runner::run;

@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 
-import { branchLabel, branchTooltip, buildStates, fileState, isDirty } from "./gitstatus";
+import {
+  branchLabel,
+  branchParts,
+  branchTooltip,
+  buildStates,
+  fileState,
+  isDirty,
+  summarize,
+} from "./gitstatus";
 import type { GitBranch, GitChangedFile, GitStatus } from "./types";
 
 const branch = (patch: Partial<GitBranch> = {}): GitBranch => ({
@@ -133,5 +141,31 @@ describe("isDirty", () => {
       ),
     ).toBe(true);
     expect(isDirty(status([]))).toBe(false);
+  });
+});
+
+describe("summarize", () => {
+  it("shows the branch for a repository", () => {
+    const summary = summarize({ kind: "repository", ...status([["a", ".M"]]) });
+    expect(summary).toMatchObject({ name: "⎇ main*", counts: "" });
+    expect(summary?.tooltip).toContain("Uncommitted changes");
+  });
+
+  it("says when a list was cut short", () => {
+    const summary = summarize({ kind: "repository", ...status([]), truncated: true });
+    expect(summary).toMatchObject({ name: "⎇ main", counts: "(partial)" });
+  });
+
+  it("keeps the counts apart from the name, so only the name is cut short", () => {
+    const long = branch({ name: "feature/a-very-long-branch-name-indeed", ahead: 2, behind: 1 });
+    expect(branchParts(long, true)).toEqual({
+      name: "⎇ feature/a-very-long-branch-name-indeed*",
+      counts: "↑2 ↓1",
+    });
+  });
+
+  it("shows nothing without a repository, or when Git cannot be used", () => {
+    expect(summarize({ kind: "notRepository" })).toBeNull();
+    expect(summarize({ kind: "unavailable", reason: "git is not installed" })).toBeNull();
   });
 });

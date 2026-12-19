@@ -95,17 +95,30 @@ fn drain(pipe: Option<impl Read + Send + 'static>) -> thread::JoinHandle<Vec<u8>
     })
 }
 
-/// Whether Git is installed and new enough for Jot's Git features.
-pub fn available() -> bool {
-    static AVAILABLE: OnceLock<bool> = OnceLock::new();
-    *AVAILABLE.get_or_init(|| {
-        executable()
-            .and_then(|path| {
-                let output = Command::new(path).arg("--version").output().ok()?;
-                parse_version(&String::from_utf8_lossy(&output.stdout))
-            })
-            .is_some_and(|version| version >= MIN_VERSION)
+/// Whether Git is installed and new enough for Jot's Git features; if not, why.
+pub fn availability() -> &'static std::result::Result<(), String> {
+    static AVAILABILITY: OnceLock<std::result::Result<(), String>> = OnceLock::new();
+    AVAILABILITY.get_or_init(|| {
+        let path = executable().ok_or("git is not installed")?;
+        let output = Command::new(path)
+            .arg("--version")
+            .output()
+            .map_err(|err| format!("cannot run git: {err}"))?;
+        let text = String::from_utf8_lossy(&output.stdout);
+        let (major, minor) = parse_version(&text)
+            .ok_or_else(|| format!("unexpected git version: {}", text.trim()))?;
+        if (major, minor) < MIN_VERSION {
+            return Err(format!(
+                "git {major}.{minor} is too old (Jot needs {}.{} or newer)",
+                MIN_VERSION.0, MIN_VERSION.1
+            ));
+        }
+        Ok(())
     })
+}
+
+pub fn available() -> bool {
+    availability().is_ok()
 }
 
 /// `(major, minor)` from the output of `git --version`.

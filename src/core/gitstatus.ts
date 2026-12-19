@@ -3,7 +3,7 @@
 // the branch label.
 
 import { joinPath } from "./text";
-import type { GitBranch, GitStatus } from "./types";
+import type { GitBranch, GitDetection, GitStatus } from "./types";
 
 export type GitState =
   "modified" | "added" | "deleted" | "renamed" | "untracked" | "ignored" | "conflicted";
@@ -94,13 +94,19 @@ export function isDirty(status: GitStatus): boolean {
   return status.files.some((file) => file.xy !== "!!");
 }
 
-/** The branch as shown in the status bar: `main*  ↑2 ↓1`. */
-export function branchLabel(branch: GitBranch, dirty: boolean): string {
+/** The branch as shown in the status bar, in two parts so a long name can be cut short. */
+export function branchParts(branch: GitBranch, dirty: boolean): { name: string; counts: string } {
   const name = branch.name ?? `detached at ${branch.oid?.slice(0, 7) ?? "?"}`;
-  const parts = [`⎇ ${name}${dirty ? "*" : ""}`];
-  if (branch.ahead > 0) parts.push(`↑${branch.ahead}`);
-  if (branch.behind > 0) parts.push(`↓${branch.behind}`);
-  return parts.join(" ");
+  const counts: string[] = [];
+  if (branch.ahead > 0) counts.push(`↑${branch.ahead}`);
+  if (branch.behind > 0) counts.push(`↓${branch.behind}`);
+  return { name: `⎇ ${name}${dirty ? "*" : ""}`, counts: counts.join(" ") };
+}
+
+/** The branch as one line: `⎇ main* ↑2 ↓1`. */
+export function branchLabel(branch: GitBranch, dirty: boolean): string {
+  const { name, counts } = branchParts(branch, dirty);
+  return counts === "" ? name : `${name} ${counts}`;
 }
 
 /** A longer description of the branch, for the status bar's tooltip. */
@@ -113,4 +119,25 @@ export function branchTooltip(branch: GitBranch, dirty: boolean): string {
   }
   lines.push(dirty ? "Uncommitted changes" : "No uncommitted changes");
   return lines.join("\n");
+}
+
+/** What the status bar says about the repository. */
+export interface GitSummary {
+  /** `⎇ main*`; the part that may be cut short. */
+  name: string;
+  /** `↑2 ↓1`, always shown in full; may be empty. */
+  counts: string;
+  tooltip: string;
+}
+
+/** The branch of a repository; `null` when there is none, so nothing is shown. */
+export function summarize(detection: GitDetection): GitSummary | null {
+  if (detection.kind !== "repository") return null;
+  const dirty = isDirty(detection);
+  const { name, counts } = branchParts(detection.branch, dirty);
+  return {
+    name,
+    counts: detection.truncated ? [counts, "(partial)"].filter(Boolean).join(" ") : counts,
+    tooltip: branchTooltip(detection.branch, dirty),
+  };
 }
