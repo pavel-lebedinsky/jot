@@ -249,6 +249,12 @@ pub async fn git_status(folder: PathBuf) -> Result<Option<git::RepoStatus>> {
     blocking(move || git::status(&folder)).await
 }
 
+/// The text change markers compare `path` against; `None` if there should be none.
+#[tauri::command]
+pub async fn git_base_text(path: PathBuf) -> Result<Option<String>> {
+    blocking(move || git::base_text(&path)).await
+}
+
 /// `path` as of the last Git commit.
 #[tauri::command]
 pub async fn git_head_version(path: PathBuf) -> Result<String> {

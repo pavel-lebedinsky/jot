@@ -3,6 +3,7 @@
 // overlap; one requested during another runs right after it.
 
 import { branchLabel, branchTooltip, buildStates, type GitStates, isDirty } from "./core/gitstatus";
+import type { GitStatus } from "./core/types";
 import type { Backend } from "./ports";
 
 export interface GitView {
@@ -16,6 +17,8 @@ export interface GitDeps {
   /** The window's folder now. */
   folder(): string | null;
   view: GitView;
+  /** Called with every status read (`null`: not a repository). */
+  onStatus?(status: GitStatus | null): void;
 }
 
 export class Git {
@@ -62,7 +65,8 @@ export class Git {
     }
   }
 
-  private show(status: Awaited<ReturnType<Backend["gitStatus"]>>): void {
+  private show(status: GitStatus | null): void {
+    this.deps.onStatus?.(status);
     if (status === null) {
       this.deps.view.setStates(null);
       this.deps.view.setBranch(null, "");

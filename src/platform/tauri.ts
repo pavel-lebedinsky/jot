@@ -42,6 +42,7 @@ export const tauriBackend: Backend = {
   openFolder: (folder, replaceBlank) => invoke("open_folder", { folder, replaceBlank }),
   closeFolder: () => invoke("close_folder"),
   compareFolders: (roots) => invoke<FolderComparison>("compare_folders", { roots }),
+  gitBaseText: (path) => invoke<string | null>("git_base_text", { path }),
   gitStatus: (folder) => invoke<GitStatus | null>("git_status", { folder }),
   gitHeadVersion: (path) => invoke<string>("git_head_version", { path }),
   takeExternalRequest: () => invoke<ExternalRequest | null>("take_external_request"),

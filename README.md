@@ -181,12 +181,20 @@ it, or outside a repository, none of this appears and nothing complains):
 - **Branch in the status bar**: `⎇ main* ↑2 ↓1` is the branch, `*` for uncommitted changes, and
   commits ahead of / behind its upstream. A detached `HEAD` shows its commit.
 
+- **Change markers** beside the line numbers show how the file differs from its last commit:
+  a green bar for added lines, a blue bar for changed lines, a small red triangle where lines
+  were deleted. They update as you type. **Click** a bar to see the old text, with **Rollback**
+  (puts the old lines back as an ordinary, undoable edit) and **Show Diff**. **Go → Next /
+  Previous Change** (Cmd+Option+Down / Up) jumps between changes. Staging does not hide
+  changes; a file that is staged but not committed yet is all green; untracked and conflicted
+  files have no markers.
+
 Jot runs the `git` command, so your own Git config, SSH keys and credential helpers apply.
 It never waits for a password prompt (`GIT_TERMINAL_PROMPT=0`) and never takes the index lock
 for status reads (`GIT_OPTIONAL_LOCKS=0`), so it does not get in the way of Git in a terminal.
 The status refreshes on start, when a file is saved and when the window gets focus.
 
-The plan for the rest (change markers, commit panel, branches, history) is in
+The plan for the rest (commit panel, branches, history) is in
 [`docs/plans/git.md`](docs/plans/git.md).
 
 ### Settings
@@ -293,6 +301,7 @@ src/                     Frontend (TypeScript)
   preferences.ts         Loading, applying and updating settings.json
   commands.ts            Every command id and title (shared with the native menu)
   git.ts                 Git state for the window's folder: refreshes, tree colors, branch
+  changes.ts             Which committed text each open tab's change markers compare with
   handlers.ts            What each command does
   menus.ts               What the file tree and editor context menus offer
   core/                  Pure logic, no DOM or Tauri imports, fully unit-tested
@@ -303,6 +312,7 @@ src/                     Frontend (TypeScript)
     linediff.ts          Line diff (Myers), also for ignoring whitespace and aligning panes
     dircompare.ts        Describing folder comparison results
     gitstatus.ts         Git status codes to tree states, folding to folders, branch label
+    changes.ts           Changed line regions against a base text, and rolling one back
     treeselection.ts     Finder-style multiple selection in the file tree
     fileicons.ts         File tree icon for each kind of file
     merge3.ts            Three-way merge: one-sided changes vs conflicts

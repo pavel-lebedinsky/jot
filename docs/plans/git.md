@@ -1,6 +1,6 @@
 # Git support: plan
 
-Status: proposal, nothing implemented yet. Five levels, each usable on its own and each
+Status: levels 0, 1 and 2 are implemented; 3 to 5 are proposals. Five levels, each usable on its own and each
 building on the ones before. Sizes are relative to what Jot already has (S ≈ the sidebar
 resize work, M ≈ multiple selection plus folder comparison, L ≈ the diff/merge work).
 
@@ -142,7 +142,9 @@ conflicted, renamedFrom? }], truncated }`, capped at 20,000 entries.
   - green: added lines
   - blue: changed lines
   - small red triangle: deleted lines
-- The markers update as you type, against the version in the index (what `git diff` shows).
+- The markers update as you type, against the last commit (`HEAD`), as in JetBrains. _(Changed
+  from the first draft, which compared against the index: that hid changes as soon as they
+  were staged, and made Show Diff differ from the markers.)_
 - Clicking a marker opens a small popup with:
   - the old text, with word-level highlights;
   - **Rollback** (puts the old lines back as an ordinary, undoable edit);
@@ -152,9 +154,10 @@ conflicted, renamedFrom? }], truncated }`, capped at 20,000 entries.
 
 **Backend**:
 
-- `git_index_version(path)`: `git show :path` gives the staged text, falling back to `HEAD`.
+- `git_base_text(path)`: `git show HEAD:path`. _(Implemented without `cat-file --filters`: the
+  editor normalizes line endings, and LFS or ident filters are rare enough to skip for now.)_
 - Rules for special files:
-  - a new file: everything is "added";
+  - a file staged but not committed: everything is "added" (the base is empty);
   - an untracked file: no markers;
   - a conflicted file: no markers (the merge view handles it).
 - `.gitattributes` text filters: use `git cat-file --filters` so the comparison is against

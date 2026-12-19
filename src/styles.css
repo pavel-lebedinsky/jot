@@ -1001,3 +1001,96 @@ mark {
   color: var(--text-muted);
   text-align: center;
 }
+
+/* ------------------------------------------------------ change markers -- */
+
+.cm-change-gutter {
+  min-width: 6px;
+}
+
+.cm-change-gutter .cm-gutterElement {
+  position: relative;
+  padding: 0;
+}
+
+.cm-change-gutter .cm-change {
+  width: 4px;
+  margin-left: 1px;
+  cursor: pointer;
+}
+
+.cm-change-added {
+  background: var(--git-added);
+}
+
+.cm-change-modified {
+  background: var(--git-modified);
+}
+
+/* Deleted lines: a small triangle at the edge where they were. */
+.cm-change-deleted::before,
+.cm-change-deleted-end::before {
+  content: "";
+  position: absolute;
+  top: -4px;
+  left: 0;
+  border-top: 4px solid transparent;
+  border-bottom: 4px solid transparent;
+  border-left: 6px solid var(--git-conflicted);
+}
+
+.cm-change-deleted-end::before {
+  top: auto;
+  bottom: -4px;
+}
+
+.cm-change-popup {
+  max-width: 560px;
+  min-width: 240px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  box-shadow: var(--shadow);
+  color: var(--text);
+  font-family: var(--ui-font);
+  font-size: 12px;
+}
+
+.cm-change-popup-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px 4px 10px;
+  border-bottom: 1px solid var(--border);
+  background: var(--chrome-bg);
+  border-radius: 6px 6px 0 0;
+}
+
+.cm-change-popup-header span {
+  flex: 1;
+  font-weight: 600;
+}
+
+.cm-change-popup-header button {
+  padding: 2px 8px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  cursor: pointer;
+}
+
+.cm-change-popup-header button:hover {
+  background: var(--hover-bg);
+}
+
+.cm-change-popup-body {
+  max-height: 220px;
+  margin: 0;
+  padding: 6px 10px;
+  overflow: auto;
+  font-family: var(--editor-font);
+  font-size: var(--editor-font-size);
+  white-space: pre;
+}

@@ -57,6 +57,8 @@ export function createCommandHandlers(deps: HandlerDeps): CommandHandlers {
     find_in_files: () => workspace.findInFiles(),
     quick_open: () => workspace.quickOpen(),
     go_to_line: () => editor.goToLine(),
+    next_change: () => editor.goToChange(1),
+    prev_change: () => editor.goToChange(-1),
     next_tab: () => app.cycleTabs(1),
     prev_tab: () => app.cycleTabs(-1),
     command_palette: async () => {

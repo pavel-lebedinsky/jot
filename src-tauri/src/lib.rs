@@ -123,6 +123,7 @@ pub fn run() {
             commands::window_flushed,
             commands::git_head_version,
             commands::git_status,
+            commands::git_base_text,
             commands::compare_folders,
             commands::take_external_request,
             commands::finish_external_request,

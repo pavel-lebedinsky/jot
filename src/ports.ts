@@ -41,6 +41,8 @@ export interface Backend {
   closeFolder(): Promise<void>;
   /** Which files differ between two or three folders. */
   compareFolders(roots: string[]): Promise<FolderComparison>;
+  /** What change markers compare `path` against, or `null` for no markers. */
+  gitBaseText(path: string): Promise<string | null>;
   /** The Git status for `folder`; `null` if it is not in a repository. */
   gitStatus(folder: string): Promise<GitStatus | null>;
   /** `path` as of the last Git commit. */
@@ -118,6 +120,13 @@ export interface EditorPort {
   replaceText(id: string, content: string): void;
   /** Changes a tab's text as if the user had typed it (marks it unsaved). */
   editText(id: string, content: string): void;
+  /**
+   * Sets the text change markers compare tab `id` against (its last
+   * committed text); `null` shows no markers.
+   */
+  setChangeBase(id: string, base: string | null): void;
+  /** Moves the cursor to the next (or previous) change since the last commit. */
+  goToChange(direction: 1 | -1): void;
   /** Shows no tab at all (a folder window with nothing open). */
   clear(): void;
   /** The main selection of tab `id`, or `null` if nothing is selected. */

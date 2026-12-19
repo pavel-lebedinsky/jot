@@ -97,6 +97,8 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
         &[
             &item("quick_open", "Go to File…", Some("CmdOrCtrl+P"))?,
             &item("go_to_line", "Go to Line…", Some("CmdOrCtrl+L"))?,
+            &item("next_change", "Next Change", Some("CmdOrCtrl+Alt+Down"))?,
+            &item("prev_change", "Previous Change", Some("CmdOrCtrl+Alt+Up"))?,
             &separator()?,
             &item("next_tab", "Next Tab", Some("Ctrl+Tab"))?,
             &item("prev_tab", "Previous Tab", Some("Ctrl+Shift+Tab"))?,

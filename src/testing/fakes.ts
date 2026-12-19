@@ -44,6 +44,7 @@ export class FakeBackend implements Backend {
   gitHeadVersion = vi.fn((path: string) =>
     Promise.reject<string>(new Error(`${path} is not in a Git repository`)),
   );
+  gitBaseText = vi.fn<(path: string) => Promise<string | null>>(() => Promise.resolve(null));
   gitStatus = vi.fn<(folder: string) => Promise<GitStatus | null>>(() => Promise.resolve(null));
   compareFolders = vi.fn((roots: string[]) =>
     Promise.resolve<FolderComparison>({ files: [], truncated: roots.length === 0 }),
@@ -133,6 +134,12 @@ export class FakeEditor implements EditorPort {
   clear(): void {
     this.shown = null;
   }
+  /** What each tab's change markers compare against. */
+  readonly changeBases = new Map<string, string | null>();
+  setChangeBase(id: string, base: string | null): void {
+    this.changeBases.set(id, base);
+  }
+  goToChange = vi.fn();
   getSelection(id: string): TextRange | null {
     const range = this.selections.get(id);
     if (!range || range.from === range.to) return null;

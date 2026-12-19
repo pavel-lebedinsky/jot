@@ -14,8 +14,8 @@ pub use status::{RepoStatus, status};
 use crate::error::{AppError, IoResultExt, Result};
 use runner::run;
 
-/// The contents of `path` as of the last commit (`HEAD`) of its repository.
-pub fn head_version(path: &Path) -> Result<String> {
+/// The repository's top folder and `path` inside it, as Git spells paths.
+fn locate(path: &Path) -> Result<(PathBuf, String)> {
     let file = fs::canonicalize(path).at(path)?;
     let dir = file.parent().unwrap_or(Path::new("/"));
     let top = PathBuf::from(run(dir, &["rev-parse", "--show-toplevel"])?.trim_end());
@@ -27,7 +27,39 @@ pub fn head_version(path: &Path) -> Result<String> {
         .components()
         .map(|part| part.as_os_str().to_string_lossy())
         .collect();
-    run(&top, &["show", &format!("HEAD:{}", spec.join("/"))])
+    Ok((top, spec.join("/")))
+}
+
+/// The contents of `path` as of the last commit (`HEAD`) of its repository.
+pub fn head_version(path: &Path) -> Result<String> {
+    let (top, spec) = locate(path)?;
+    run(&top, &["show", &format!("HEAD:{spec}")])
+}
+
+/// What change markers compare `path` against: its last committed text, or
+/// an empty text for a file that is staged but not committed yet. `None` for
+/// files markers would not make sense for: not in a repository, untracked,
+/// conflicted, or not text.
+pub fn base_text(path: &Path) -> Result<Option<String>> {
+    if !runner::available() {
+        return Ok(None);
+    }
+    let Ok((top, spec)) = locate(path) else {
+        return Ok(None);
+    };
+    let literal = format!(":(literal){spec}");
+    // A conflicted file has the markers Git wrote in it; the merge view is for that.
+    if run(&top, &["ls-files", "-u", "--", &literal]).is_ok_and(|unmerged| !unmerged.is_empty()) {
+        return Ok(None);
+    }
+    match run(&top, &["show", &format!("HEAD:{spec}")]) {
+        Ok(text) => Ok(Some(text)),
+        Err(AppError::NotUtf8 { .. }) => Ok(None),
+        // Not in `HEAD`: new if it is in the index, otherwise untracked.
+        Err(_) => Ok(run(&top, &["ls-files", "--error-unmatch", "--", &literal])
+            .is_ok()
+            .then(String::new)),
+    }
 }
 
 #[cfg(test)]
@@ -45,6 +77,56 @@ mod tests {
         fs::write(&file, "edited\n").unwrap();
 
         assert_eq!(head_version(&file).unwrap(), "committed\n");
+    }
+
+    #[test]
+    fn markers_compare_against_the_last_commit() {
+        let dir = repo();
+        let file = dir.path().join("a.txt");
+        fs::write(&file, "committed\n").unwrap();
+        commit_all(dir.path(), "first");
+        fs::write(&file, "edited\n").unwrap();
+        run(dir.path(), &["add", "a.txt"]).unwrap();
+
+        // Staging does not hide the change: the base is still the commit.
+        assert_eq!(base_text(&file).unwrap().as_deref(), Some("committed\n"));
+    }
+
+    #[test]
+    fn markers_treat_staged_new_files_as_all_added_and_skip_untracked_ones() {
+        let dir = repo();
+        fs::write(dir.path().join("kept.txt"), "x").unwrap();
+        commit_all(dir.path(), "first");
+        let staged = dir.path().join("staged [1].txt");
+        fs::write(&staged, "new\n").unwrap();
+        run(dir.path(), &["add", "--", "staged [1].txt"]).unwrap();
+        let untracked = dir.path().join("untracked.txt");
+        fs::write(&untracked, "new\n").unwrap();
+
+        assert_eq!(base_text(&staged).unwrap().as_deref(), Some(""));
+        assert_eq!(base_text(&untracked).unwrap(), None);
+    }
+
+    #[test]
+    fn markers_skip_conflicted_files_missing_files_and_files_outside_repositories() {
+        let dir = repo();
+        let root = dir.path();
+        let file = root.join("f.txt");
+        fs::write(&file, "base\n").unwrap();
+        commit_all(root, "base");
+        run(root, &["switch", "-qc", "side"]).unwrap();
+        fs::write(&file, "side\n").unwrap();
+        commit_all(root, "side");
+        run(root, &["switch", "-q", "-"]).unwrap();
+        fs::write(&file, "main\n").unwrap();
+        commit_all(root, "main");
+        assert!(run(root, &["merge", "side"]).is_err());
+        assert_eq!(base_text(&file).unwrap(), None);
+
+        assert_eq!(base_text(&root.join("missing.txt")).unwrap(), None);
+        let outside = tempfile::tempdir().unwrap();
+        fs::write(outside.path().join("a.txt"), "x").unwrap();
+        assert_eq!(base_text(&outside.path().join("a.txt")).unwrap(), None);
     }
 
     #[test]

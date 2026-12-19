@@ -4,6 +4,7 @@
 import "./styles.css";
 
 import { App } from "./app";
+import { Changes } from "./changes";
 import { Git } from "./git";
 import { Compare } from "./compare";
 import type { Settings } from "./core/settings";
@@ -52,6 +53,7 @@ async function main(): Promise<void> {
     onTextChanged: (id) => app.onTextChanged(id),
     onViewChanged: () => app.onViewChanged(),
     onZoom: (steps) => void preferences.zoomBy(steps),
+    onShowChanges: () => void compare.withLastCommit(),
   });
   const statusBar = new StatusBar(element("status"));
   const app = new App({
@@ -130,9 +132,12 @@ async function main(): Promise<void> {
       () => editor.focus(),
     ),
   });
+  const changes = new Changes({ backend, editor, tabs: () => app.openTabs });
+  app.onTabOpened((tab) => void changes.tabOpened(tab));
   const git = new Git({
     backend,
     folder: () => workspace.folder,
+    onStatus: (status) => void changes.sync(status),
     view: {
       setStates: (states) => sidebar.setGitStates(states),
       setBranch: (label, tooltip) => statusBar.setBranch(label, tooltip),

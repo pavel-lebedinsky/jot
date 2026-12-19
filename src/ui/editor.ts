@@ -62,6 +62,7 @@ import {
 } from "@codemirror/view";
 
 import { DEFAULT_SETTINGS, type Settings } from "../core/settings";
+import { changeBase, changeMarkers, goToChange } from "./changegutter";
 import { detectLineEnding, diffRange, normalizeNewlines, type LineEnding } from "../core/text";
 import { WheelZoom } from "../core/wheel-zoom";
 import type { ViewState } from "../core/types";
@@ -75,6 +76,8 @@ export interface EditorCallbacks {
   onViewChanged(id: string): void;
   /** Cmd + scroll wheel: change the font size by `steps` (positive enlarges). */
   onZoom(steps: number): void;
+  /** Show Diff in a change marker's popup. */
+  onShowChanges(): void;
 }
 
 /** Cmd on macOS, Ctrl elsewhere: the usual modifier for zooming with the wheel. */
@@ -406,6 +409,17 @@ export class EditorHost implements EditorPort, SettingsTarget {
 
   // ------------------------------------------------------------ commands --
 
+  setChangeBase(id: string, base: string | null): void {
+    if (!this.docs.has(id)) return;
+    this.applyTransaction(id, {
+      effects: changeBase(base === null ? null : normalizeNewlines(base)),
+    });
+  }
+
+  goToChange(direction: 1 | -1): void {
+    if (this.activeId !== null) goToChange(this.view, direction);
+  }
+
   // With no tab shown (an empty folder window) there is nothing to act on.
 
   undo(): void {
@@ -434,6 +448,7 @@ export class EditorHost implements EditorPort, SettingsTarget {
     return [
       essentials,
       this.gutters.of(this.guttersExtension()),
+      changeMarkers({ showDiff: () => this.callbacks.onShowChanges() }),
       this.wrapping.of(this.wrappingExtension()),
       this.indentation.of(this.indentationExtension()),
       this.language.of([]),

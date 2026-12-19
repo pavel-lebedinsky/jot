@@ -26,6 +26,8 @@ export const COMMANDS = [
   { id: "find_in_files", title: "Edit: Find in Files…", shortcut: "⇧⌘F" },
   { id: "quick_open", title: "Go: Go to File…", shortcut: "⌘P" },
   { id: "go_to_line", title: "Go: Go to Line…", shortcut: "⌘L" },
+  { id: "next_change", title: "Go: Next Change", shortcut: "⌥⌘↓" },
+  { id: "prev_change", title: "Go: Previous Change", shortcut: "⌥⌘↑" },
   { id: "next_tab", title: "Go: Next Tab", shortcut: "⌃⇥" },
   { id: "prev_tab", title: "Go: Previous Tab", shortcut: "⌃⇧⇥" },
   { id: "command_palette", title: "View: Command Palette…", shortcut: "⇧⌘P" },

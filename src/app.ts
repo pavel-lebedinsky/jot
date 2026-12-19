@@ -51,6 +51,7 @@ export class App {
   private readonly persister: SessionPersister;
   private readonly savedListeners: ((path: string) => void)[] = [];
   private readonly activeListeners: ((path: string | null) => void)[] = [];
+  private readonly openedListeners: ((tab: OpenTab) => void)[] = [];
   private workspaceState: WorkspaceState = DEFAULT_WORKSPACE;
   private started = false;
   private checkingDisk = false;
@@ -247,6 +248,11 @@ export class App {
     this.savedListeners.push(listener);
   }
 
+  /** Calls `listener` with every tab opened after the session was restored. */
+  onTabOpened(listener: (tab: OpenTab) => void): void {
+    this.openedListeners.push(listener);
+  }
+
   /** Calls `listener` with the active tab's path whenever the tabs change. */
   onTabsChanged(listener: (activePath: string | null) => void): void {
     this.activeListeners.push(listener);
@@ -343,6 +349,9 @@ export class App {
     const tab = this.tabs.add({ path, dirty: false, diskModified });
     this.deps.editor.open(tab.id, content, fileName(path), null);
     this.activate(tab.id);
+    for (const listener of this.openedListeners) {
+      listener({ id: tab.id, title: tabTitle(path), path });
+    }
   }
 
   private removeTab(id: string): void {
