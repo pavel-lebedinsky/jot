@@ -3,8 +3,8 @@
 
 mod cli;
 mod commands;
-#[cfg(target_os = "macos")]
 mod dircompare;
+#[cfg(target_os = "macos")]
 mod dock;
 mod error;
 mod files;
@@ -18,14 +18,16 @@ mod session;
 mod windows;
 mod workspace;
 
-use tauri::{AppHandle, Manager, RunEvent, WindowEvent};
+use tauri::{Manager, RunEvent, WindowEvent};
 
+// Command-line requests arrive over a Unix socket (see `ipc`).
+#[cfg(unix)]
+use crate::ipc::{Reply, Request};
 use crate::{
-    ipc::{ExternalRequests, Reply, Request},
-    launch::LaunchQueue,
-    lifecycle::Lifecycle,
-    windows::WindowRegistry,
+    ipc::ExternalRequests, launch::LaunchQueue, lifecycle::Lifecycle, windows::WindowRegistry,
 };
+#[cfg(unix)]
+use tauri::AppHandle;
 
 /// Handles `jot …` command lines before the app starts; see `cli`. Returns
 /// an exit code if the process should end instead of opening windows.
@@ -152,6 +154,7 @@ pub fn run() {
 
 /// Answers a request from the `jot` command line. Diffs and merges get a
 /// window of their own, and the reply waits until the user finishes there.
+#[cfg(unix)]
 fn handle_request(app: &AppHandle, request: Request) -> Reply {
     let done = Reply {
         ok: true,

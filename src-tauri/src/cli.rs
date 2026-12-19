@@ -7,10 +7,9 @@
 //!                                     exits 0 once the result is saved
 //! ```
 
-use std::{
-    path::{Path, PathBuf},
-    time::Duration,
-};
+use std::path::{Path, PathBuf};
+#[cfg(unix)]
+use std::time::Duration;
 
 use crate::ipc::Request;
 

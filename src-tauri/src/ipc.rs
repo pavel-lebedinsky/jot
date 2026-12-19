@@ -9,10 +9,15 @@
 //!
 //! Protocol: the client sends one JSON request line and reads one JSON
 //! reply line.
+//!
+//! The transport is a Unix socket, so on Windows nothing sends or serves
+//! requests yet and the `jot` command only opens files.
+#![cfg_attr(not(unix), allow(dead_code))]
 
+#[cfg(unix)]
+use std::io::{BufRead, BufReader, Write};
 use std::{
     collections::HashMap,
-    io::{BufRead, BufReader, Write},
     path::{Path, PathBuf},
     sync::{
         Mutex, MutexGuard,
