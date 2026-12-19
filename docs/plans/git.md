@@ -1,6 +1,7 @@
 # Git support: plan
 
-Status: levels 0, 1 and 2 are implemented; 3 to 5 are proposals. Five levels, each usable on its own and each
+Status: all five levels are implemented, with the deviations listed under
+"Implemented differently" at the end. Testing: [`git-e2e.md`](git-e2e.md). Five levels, each usable on its own and each
 building on the ones before. Sizes are relative to what Jot already has (S ≈ the sidebar
 resize work, M ≈ multiple selection plus folder comparison, L ≈ the diff/merge work).
 
@@ -401,3 +402,22 @@ activity-bar icon shows a count of changed files.
 3. Auto-fetch in the background: off, or every N minutes?
 4. Should Jot ever ask for HTTPS passwords itself (`GIT_ASKPASS`), or rely on credential
    helpers and SSH keys only?
+
+## Implemented differently
+
+What shipped differs from the plan above in these ways:
+
+- **Log**: its own full-width view over the editor (a table of commits, with the selected
+  commit's files and message below), opened by Show Log…, Show File History… and the context
+  menus' history entries. It is not a bottom or sidebar panel, and there is no branch graph.
+  Rows are plain DOM, loaded 100 at a time, not virtualized.
+- **Revision tabs**: not done. "Open This Version" is replaced by Compare with Current, which
+  shows the old text read-only beside the live file.
+- **Fetch/Pull/Push progress**: a status-bar text with click-to-cancel, not Git's progress
+  lines. Cancelling is global to the app, not per window.
+- **Git menu**: always present, not only in repositories (the native menu is not per window).
+- **Blame**: refreshed 600 ms after typing stops by running `git blame --contents -` again;
+  there is no size cut-off yet.
+- **Commit panel**: no virtualized rows (the list is plain DOM), no "set identity" helper, no
+  detached-HEAD warning before committing.
+- **Settings**: none of the `git.*` settings exist yet.

@@ -10,6 +10,7 @@ const status = (files: [string, string][] = []): GitDetection => ({
   branch: { name: "main", oid: "abc1234", upstream: null, ahead: 1, behind: 0 },
   files: files.map(([path, xy]) => ({ path, xy, renamedFrom: null })),
   truncated: false,
+  merging: false,
 });
 
 describe("Git", () => {

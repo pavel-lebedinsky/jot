@@ -15,7 +15,10 @@ import type {
 import { showDiff3 } from "./diff3view";
 import { showDiff } from "./diffview";
 import { showFolders } from "./folderview";
+import { showLog } from "./logview";
 import { type MergeEnvironment, showMerge } from "./mergeview";
+import type { LogSession } from "../gitlog";
+import type { ContextMenuPort } from "../ports";
 
 export class CompareView implements CompareViewPort {
   private readonly layers: HTMLElement[] = [];
@@ -24,6 +27,7 @@ export class CompareView implements CompareViewPort {
     private readonly host: HTMLElement,
     private readonly env: MergeEnvironment,
     private readonly onClosed: () => void,
+    private readonly menu: ContextMenuPort,
   ) {
     host.hidden = true;
   }
@@ -42,6 +46,10 @@ export class CompareView implements CompareViewPort {
 
   showFolders(request: FolderRequest): Promise<void> {
     return this.around((layer) => showFolders(layer, request));
+  }
+
+  showLog(session: LogSession): Promise<void> {
+    return this.around((layer) => showLog(layer, session, this.menu));
   }
 
   showMerge(request: MergeRequest): Promise<MergeOutcome> {

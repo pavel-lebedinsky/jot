@@ -62,10 +62,11 @@ import {
 } from "@codemirror/view";
 
 import { DEFAULT_SETTINGS, type Settings } from "../core/settings";
+import { blameMarkers } from "./blamegutter";
 import { changeBase, changeMarkers, goToChange } from "./changegutter";
 import { detectLineEnding, diffRange, normalizeNewlines, type LineEnding } from "../core/text";
 import { WheelZoom } from "../core/wheel-zoom";
-import type { ViewState } from "../core/types";
+import type { Blame, ViewState } from "../core/types";
 import type { EditorPort, Location, StatusInfo, TextRange } from "../ports";
 import type { SettingsTarget } from "../preferences";
 
@@ -78,6 +79,10 @@ export interface EditorCallbacks {
   onZoom(steps: number): void;
   /** Show Diff in a change marker's popup. */
   onShowChanges(): void;
+  /** Blame the text of tab `id`; `null` if there is nothing to show. */
+  onBlameRequest(id: string, text: string): Promise<Blame | null>;
+  /** A commit was clicked in the blame gutter. */
+  onShowCommit(hash: string): void;
 }
 
 /** Cmd on macOS, Ctrl elsewhere: the usual modifier for zooming with the wheel. */
@@ -151,6 +156,8 @@ export class EditorHost implements EditorPort, SettingsTarget {
   private readonly gutters = new Compartment();
   private readonly wrapping = new Compartment();
   private readonly indentation = new Compartment();
+  private readonly blame = new Compartment();
+  private blameOn = false;
 
   constructor(
     root: HTMLElement,
@@ -416,6 +423,18 @@ export class EditorHost implements EditorPort, SettingsTarget {
     });
   }
 
+  /** Shows or hides the blame gutter in every tab. */
+  setBlame(on: boolean): void {
+    this.blameOn = on;
+    for (const id of this.docs.keys()) {
+      this.applyTransaction(id, { effects: this.blame.reconfigure(this.blameExtension(id)) });
+    }
+  }
+
+  toggleBlame(): void {
+    this.setBlame(!this.blameOn);
+  }
+
   goToChange(direction: 1 | -1): void {
     if (this.activeId !== null) goToChange(this.view, direction);
   }
@@ -449,6 +468,7 @@ export class EditorHost implements EditorPort, SettingsTarget {
       essentials,
       this.gutters.of(this.guttersExtension()),
       changeMarkers({ showDiff: () => this.callbacks.onShowChanges() }),
+      this.blame.of(this.blameExtension(id)),
       this.wrapping.of(this.wrappingExtension()),
       this.indentation.of(this.indentationExtension()),
       this.language.of([]),
@@ -480,6 +500,14 @@ export class EditorHost implements EditorPort, SettingsTarget {
     }
     const doc = this.docs.get(id);
     if (doc) doc.state = doc.state.update(spec).state;
+  }
+
+  private blameExtension(id: string): Extension {
+    if (!this.blameOn) return [];
+    return blameMarkers({
+      load: (text) => this.callbacks.onBlameRequest(id, text),
+      show: (hash) => this.callbacks.onShowCommit(hash),
+    });
   }
 
   /** Applies effects to every tab, on screen or not. */

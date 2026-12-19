@@ -25,6 +25,7 @@ const status = (files: [string, string][], root = "/p"): GitStatus => ({
   branch: branch(),
   files: files.map(([path, xy]): GitChangedFile => ({ path, xy, renamedFrom: null })),
   truncated: false,
+  merging: false,
 });
 
 describe("fileState", () => {

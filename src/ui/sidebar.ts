@@ -37,6 +37,12 @@ export interface SidebarElements {
 
 const SEARCH_DELAY_MS = 250;
 
+/** The commit panel the sidebar shows as its third view. */
+export interface CommitPanelPort {
+  element: HTMLElement;
+  focus(): void;
+}
+
 const VIEWS: Record<SidebarView, { title: string; label: string; icon: string }> = {
   files: {
     title: "Files",
@@ -48,6 +54,11 @@ const VIEWS: Record<SidebarView, { title: string; label: string; icon: string }>
     label: "Search (⇧⌘F)",
     icon: '<circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5.5 5.5"/>',
   },
+  commit: {
+    title: "Commit",
+    label: "Commit (⌘K)",
+    icon: '<circle cx="12" cy="12" r="4"/><path d="M3 12h5M16 12h5"/>',
+  },
 };
 
 export class Sidebar implements SidebarPort {
@@ -55,13 +66,17 @@ export class Sidebar implements SidebarPort {
   private readonly searchPanel: SearchPanel;
   private readonly buttons: Record<SidebarView, HTMLButtonElement>;
   private readonly title = element("span", "sidebar-title");
+  private readonly badge = element("span", "activity-badge");
+  /** The view asked for; the commit view is only shown inside a repository. */
   private view: SidebarView = "files";
   private visible = false;
   private hasFolder = false;
+  private commitAvailable = false;
 
   constructor(
     private readonly elements: SidebarElements,
     handlers: SidebarHandlers,
+    private readonly commitPanel: CommitPanelPort,
   ) {
     const { activityBar, panel, sash } = elements;
     activityBar.setAttribute("role", "toolbar");
@@ -69,8 +84,12 @@ export class Sidebar implements SidebarPort {
     this.buttons = {
       files: activityButton("files", () => handlers.activateView("files")),
       search: activityButton("search", () => handlers.activateView("search")),
+      commit: activityButton("commit", () => handlers.activateView("commit")),
     };
-    activityBar.append(this.buttons.files, this.buttons.search);
+    this.badge.hidden = true;
+    this.buttons.commit.append(this.badge);
+    this.buttons.commit.hidden = true;
+    activityBar.append(this.buttons.files, this.buttons.search, this.buttons.commit);
 
     const header = element("div", "sidebar-header");
     const collapse = element("button", "sidebar-collapse");
@@ -82,7 +101,7 @@ export class Sidebar implements SidebarPort {
 
     this.tree = new FileTree(handlers);
     this.searchPanel = new SearchPanel(handlers);
-    panel.append(header, this.tree.element, this.searchPanel.element);
+    panel.append(header, this.tree.element, this.searchPanel.element, commitPanel.element);
 
     attachSash(sash, panel, handlers, (collapsed) => {
       panel.classList.toggle("collapsing", collapsed);
@@ -107,11 +126,33 @@ export class Sidebar implements SidebarPort {
 
   showView(view: SidebarView, focus: boolean): void {
     this.view = view;
+    this.renderView();
+    if (!focus) return;
+    if (this.shownView === "search") this.searchPanel.focus();
+    else if (this.shownView === "commit") this.commitPanel.focus();
+  }
+
+  /** Whether the folder is a repository, and how many files are changed. */
+  setCommitAvailable(available: boolean, changed: number): void {
+    this.commitAvailable = available;
+    this.buttons.commit.hidden = !available;
+    this.badge.hidden = !available || changed === 0;
+    this.badge.textContent = changed > 99 ? "99+" : String(changed);
+    this.renderView();
+  }
+
+  /** What is on screen: outside a repository the commit view gives way to the files. */
+  private get shownView(): SidebarView {
+    return this.view === "commit" && !this.commitAvailable ? "files" : this.view;
+  }
+
+  private renderView(): void {
+    const view = this.shownView;
     this.title.textContent = VIEWS[view].title;
     this.tree.element.hidden = view !== "files";
     this.searchPanel.element.hidden = view !== "search";
+    this.commitPanel.element.hidden = view !== "commit";
     this.renderButtons();
-    if (focus && view === "search") this.searchPanel.focus();
   }
 
   setActivePath(path: string | null): void {
@@ -124,7 +165,7 @@ export class Sidebar implements SidebarPort {
   }
 
   refresh(): void {
-    if (this.view === "files") void this.tree.refresh();
+    if (this.shownView === "files") void this.tree.refresh();
   }
 
   /** Without a folder, the activity bar, panel and drag handle all go away. */
@@ -138,7 +179,7 @@ export class Sidebar implements SidebarPort {
 
   private renderButtons(): void {
     for (const [name, button] of Object.entries(this.buttons)) {
-      const active = this.visible && name === this.view;
+      const active = this.visible && name === this.shownView;
       button.classList.toggle("active", active);
       button.setAttribute("aria-pressed", String(active));
     }

@@ -4,7 +4,11 @@
 import "./styles.css";
 
 import { App } from "./app";
+import { Branches } from "./branches";
 import { Changes } from "./changes";
+import { Commit } from "./commit";
+import { History } from "./history";
+import { Remote } from "./remote";
 import { Git } from "./git";
 import { Compare } from "./compare";
 import type { Settings } from "./core/settings";
@@ -19,15 +23,20 @@ import {
   onSettingsChanged,
   onWindowFocused,
 } from "./platform/events";
-import { editorMenu, treeMenu } from "./menus";
+import type { Blame, GitStatus } from "./core/types";
+import type { GitStates } from "./core/gitstatus";
+import { joinPath } from "./core/text";
+import { type GitItem, type GitMenuActions, commitMenu, editorMenu, treeMenu } from "./menus";
 import {
   tauriBackend,
   tauriClipboard,
   tauriContextMenu,
   tauriDialogs,
   tauriWindow,
+  localDrafts,
 } from "./platform/tauri";
 import { Preferences } from "./preferences";
+import { CommitView } from "./ui/commitview";
 import { EditorHost } from "./ui/editor";
 import { Picker } from "./ui/picker";
 import { Sidebar } from "./ui/sidebar";
@@ -54,8 +63,16 @@ async function main(): Promise<void> {
     onViewChanged: () => app.onViewChanged(),
     onZoom: (steps) => void preferences.zoomBy(steps),
     onShowChanges: () => void compare.withLastCommit(),
+    onBlameRequest: async (id: string, text: string): Promise<Blame | null> => {
+      const path: string | null | undefined = app.openTabs.find((tab) => tab.id === id)?.path;
+      return path ? backend.gitBlame(path, text) : null;
+    },
+    onShowCommit: (hash) => void history.showCommitByHash(hash),
   });
-  const statusBar = new StatusBar(element("status"));
+  const statusBar = new StatusBar(element("status"), {
+    onBranchClick: () => void branches.showPopup(),
+    onProgressClick: () => void remote.cancel(),
+  });
   const app = new App({
     backend,
     dialogs,
@@ -81,6 +98,60 @@ async function main(): Promise<void> {
   });
 
   const picker = new Picker(document.body, () => editor.focus());
+  /** The latest status of the repository the folder is in, or `null`. */
+  let latestStatus: GitStatus | null = null;
+  let latestStates: GitStates | null = null;
+  /** `path` relative to the repository's root, or `null` outside it. */
+  const repoRelative = (path: string): string | null => {
+    const root = latestStatus?.root;
+    return root !== undefined && path.startsWith(`${root}/`) ? path.slice(root.length + 1) : null;
+  };
+  const absolute = (relative: string): string => joinPath(latestStatus?.root ?? "", relative);
+  const gitItem = (path: string, isDir: boolean): GitItem => ({
+    path,
+    isDir,
+    state: repoRelative(path) === null ? null : (latestStates?.get(path) ?? "clean"),
+  });
+  const relatives = (paths: string[]): string[] =>
+    paths.flatMap((path) => repoRelative(path) ?? []);
+  const gitActions: GitMenuActions = {
+    showHistory: (path, isDir) => void history.pathHistory(path, isDir ? "folder" : "file"),
+    compareWithLastCommit: (path) => void compare.fileWithLastCommit(path),
+    compareWithBranch: (path) => void history.compareWithBranch(path),
+    annotate: () => editor.toggleBlame(),
+    resolve: (path) => {
+      const relative = repoRelative(path);
+      if (relative !== null) void commit.resolve(relative);
+    },
+    commit: (paths) => {
+      commit.focusOn(relatives(paths));
+      void workspace.setSidebarView("commit", true);
+    },
+    add: (paths) => void commit.add(relatives(paths)),
+    rollback: (paths) => void commit.rollbackUnder(relatives(paths)),
+  };
+  const commitView = new CommitView({
+    toggle: (path) => commit.toggle(path),
+    toggleGroup: (group) => commit.toggleGroup(group),
+    setMessage: (message) => commit.setMessage(message),
+    setAmend: (amend) => void commit.setAmend(amend),
+    commit: () => void commit.commit(),
+    showDiff: (path) => void commit.showDiff(path),
+    resolve: (path) => void commit.resolve(path),
+    open: (path) => void commit.open(path),
+    showContextMenu: (selection) => {
+      const items = commitMenu(selection, {
+        showDiff: (path) => void commit.showDiff(path),
+        open: (path) => void commit.open(path),
+        resolve: (path) => void commit.resolve(path),
+        markResolved: (path) => void commit.markResolved(path),
+        rollback: (paths) => void commit.rollback(paths),
+        showHistory: (path) => void history.fileHistory(absolute(path)),
+        compareWithBranch: (path) => void history.compareWithBranch(absolute(path)),
+      });
+      if (items.length > 0) void tauriContextMenu.show(items);
+    },
+  });
   const sidebar: Sidebar = new Sidebar(
     { activityBar: element("activitybar"), panel: element("sidebar"), sash: element("sash") },
     {
@@ -104,6 +175,10 @@ async function main(): Promise<void> {
               reveal: (path) => void backend.revealInFileManager(path),
             },
             app.activeTab !== null,
+            {
+              items: selection.map((item) => gitItem(item.path, item.isDir)),
+              actions: gitActions,
+            },
           ),
         ),
       activateView: (view) => void workspace.activateView(view),
@@ -114,6 +189,7 @@ async function main(): Promise<void> {
       resize: (width, windowWidth) => workspace.resizeSidebar(width, windowWidth),
       resetWidth: () => workspace.resetSidebarWidth(),
     },
+    commitView,
   );
   const workspace: Workspace = new Workspace({ app, backend, dialogs, sidebar, picker });
   const compare = new Compare({
@@ -130,21 +206,75 @@ async function main(): Promise<void> {
         confirm: (message, okLabel) => dialogs.confirm(message, okLabel),
       },
       () => editor.focus(),
+      tauriContextMenu,
     ),
   });
   const changes = new Changes({ backend, editor, tabs: () => app.openTabs });
   app.onTabOpened((tab) => void changes.tabOpened(tab));
+  const commit = new Commit({
+    backend,
+    dialogs,
+    app,
+    compare,
+    drafts: localDrafts,
+    refresh: () => git.refresh(),
+    view: {
+      render: (model) => {
+        commitView.render(model);
+        sidebar.setCommitAvailable(model.available, model.count);
+      },
+    },
+  });
+  const branches = new Branches({
+    backend,
+    dialogs,
+    picker,
+    status: () => latestStatus,
+    refresh: () => git.refresh(),
+    checkDisk: () => app.checkDisk(),
+    compareWithCurrent: (branch) => history.compareBranchWithCurrent(branch),
+  });
+  const remote = new Remote({
+    backend,
+    dialogs,
+    status: () => latestStatus,
+    refresh: () => git.refresh(),
+    checkDisk: () => app.checkDisk(),
+    view: { setProgress: (text) => statusBar.setProgress(text) },
+  });
+  const history = new History({
+    backend,
+    dialogs,
+    picker,
+    clipboard: tauriClipboard,
+    compare,
+    status: () => latestStatus,
+    activePath: () => app.activePath,
+    now: () => Date.now(),
+    openFile: (path) => app.openPath(path),
+    refresh: () => git.refresh(),
+  });
   const git = new Git({
     backend,
     folder: () => workspace.folder,
-    onStatus: (status) => void changes.sync(status),
+    onStatus: (status) => {
+      latestStatus = status;
+      void changes.sync(status);
+      commit.setStatus(status);
+    },
     view: {
-      setStates: (states) => sidebar.setGitStates(states),
+      setStates: (states) => {
+        latestStates = states;
+        sidebar.setGitStates(states);
+      },
       setSummary: (summary) => statusBar.setGitSummary(summary),
     },
   });
   const handlers = createCommandHandlers({
     compare,
+    branches,
+    remote,
+    history,
     app,
     workspace,
     preferences,
@@ -173,15 +303,19 @@ async function main(): Promise<void> {
     event.preventDefault();
     void tauriContextMenu.show(
       editorMenu(
-        { hasSelection: editor.getSelection(tab.id) !== null, hasFile: tab.path !== null },
+        {
+          hasSelection: editor.getSelection(tab.id) !== null,
+          hasFile: tab.path !== null,
+          git: tab.path === null ? null : gitItem(tab.path, false),
+        },
         {
           undo: () => editor.undo(),
           redo: () => editor.redo(),
           selectAll: () => editor.selectAll(),
           compareWithClipboard: () => void compare.withClipboard(),
           compareWithSaved: () => void compare.withSaved(),
-          compareWithLastCommit: () => void compare.withLastCommit(),
         },
+        gitActions,
       ),
     );
   });

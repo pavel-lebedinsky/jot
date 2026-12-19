@@ -1,3 +1,4 @@
+import type { LogSession } from "./gitlog";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { App } from "./app";
@@ -33,6 +34,12 @@ class FakeView implements CompareViewPort {
   folders: FolderRequest | null = null;
   /** What the user does in the folder list before closing it. */
   browseFolders: (request: FolderRequest) => Promise<void> = () => Promise.resolve();
+
+  logs: LogSession[] = [];
+  showLog(session: LogSession): Promise<void> {
+    this.logs.push(session);
+    return Promise.resolve();
+  }
 
   showDiff3(request: Diff3Request): Promise<Diff3Result> {
     this.diff3 = request;
@@ -84,7 +91,10 @@ describe("Compare", () => {
       editor,
       backend,
       dialogs,
-      clipboard: { readText: () => Promise.resolve(clipboardText) },
+      clipboard: {
+        readText: () => Promise.resolve(clipboardText),
+        writeText: () => Promise.resolve(),
+      },
       view,
     });
     await app.start();
@@ -310,6 +320,54 @@ describe("Compare", () => {
       await compare.folders(["/a", "/b"]);
       expect(view.folders).toBeNull();
       expect(dialogs.showError).toHaveBeenCalledWith("not a folder");
+    });
+  });
+
+  describe("file against its last commit", () => {
+    it("shows the committed text read-only against the file, which can be edited", async () => {
+      backend.touch("/p/a.txt", "now\n");
+      backend.gitBaseText.mockResolvedValue("then\n");
+
+      await compare.fileWithLastCommit("/p/a.txt");
+
+      expect(view.diff).toMatchObject({
+        left: { title: "a.txt (last commit)", text: "then\n", editable: false },
+        right: { text: "now\n", editable: true },
+      });
+    });
+
+    it("compares a new file with nothing", async () => {
+      backend.touch("/p/new.txt", "all new\n");
+      await compare.fileWithLastCommit("/p/new.txt");
+      expect(view.diff?.left.text).toBe("");
+    });
+
+    it("puts edits into the file's tab", async () => {
+      backend.touch("/p/a.txt", "now\n");
+      backend.gitBaseText.mockResolvedValue("then\n");
+      view.answerDiff = (r) => ({ left: r.left.text, right: "then\n" });
+      await compare.fileWithLastCommit("/p/a.txt");
+      const tab = app.openTabs.find((t) => t.path === "/p/a.txt");
+      expect(tab && editor.getText(tab.id)).toBe("then\n");
+    });
+  });
+
+  describe("resolving a file by path", () => {
+    const conflicted = "top\n<<<<<<< HEAD\nmine\n=======\ntheirs\n>>>>>>> feature\nend\n";
+
+    it("opens it, applies the merge and saves it", async () => {
+      backend.touch("/p/c.txt", conflicted);
+      view.answerMerge = () => ({ applied: true, text: "top\nmine\nend\n" });
+
+      expect(await compare.resolveFile("/p/c.txt")).toBe(true);
+
+      expect(backend.files.get("/p/c.txt")?.content).toBe("top\nmine\nend\n");
+    });
+
+    it("saves nothing when the merge is cancelled", async () => {
+      backend.touch("/p/c.txt", conflicted);
+      expect(await compare.resolveFile("/p/c.txt")).toBe(false);
+      expect(backend.files.get("/p/c.txt")?.content).toBe(conflicted);
     });
   });
 

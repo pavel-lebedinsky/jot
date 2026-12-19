@@ -154,6 +154,11 @@ export class App {
     return tab ? { id: tab.id, title: tabTitle(tab.path), path: tab.path } : null;
   }
 
+  /** Whether the file open at `path` has edits that are not saved. */
+  hasUnsavedChanges(path: string): boolean {
+    return this.tabs.findByPath(path)?.dirty ?? false;
+  }
+
   /** False in a folder window whose tabs were all closed. */
   get hasTabs(): boolean {
     return this.tabs.all.length > 0;

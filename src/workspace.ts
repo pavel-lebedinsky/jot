@@ -27,6 +27,8 @@ export interface PickItem<T> {
 
 export interface PickerPort {
   pick<T>(options: { placeholder: string; items: PickItem<T>[] }): Promise<T | null>;
+  /** Asks for a line of text; `null` if cancelled. */
+  ask(options: { placeholder: string; initial?: string }): Promise<string | null>;
 }
 
 export interface WorkspaceDeps {
@@ -123,7 +125,7 @@ export class Workspace {
   async activateView(view: SidebarView): Promise<void> {
     const { sidebarVisible, sidebarView } = this.state;
     if (sidebarVisible && sidebarView === view) this.setSidebarVisible(false);
-    else await this.setSidebarView(view, view === "search");
+    else await this.setSidebarView(view, view !== "files");
   }
 
   /** The sidebar was dragged to `width`; too narrow means collapse. */

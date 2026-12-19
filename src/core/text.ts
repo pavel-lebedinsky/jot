@@ -6,6 +6,12 @@ export function detectLineEnding(text: string): LineEnding {
   return firstBreak > 0 && text[firstBreak - 1] === "\r" ? "\r\n" : "\n";
 }
 
+/** The folder part of a `/`-separated path; empty for a bare name. */
+export function dirname(path: string): string {
+  const slash = path.lastIndexOf("/");
+  return slash === -1 ? "" : path.slice(0, slash);
+}
+
 export function basename(path: string): string {
   const trimmed = path.replace(/[\\/]+$/, "");
   const name = trimmed.split(/[\\/]/).pop();

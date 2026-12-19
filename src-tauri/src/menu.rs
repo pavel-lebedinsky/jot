@@ -30,8 +30,33 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
             &item("compare_head", "With Last Commit (Git)", None)?,
             &item("compare_clipboard", "With Clipboard", None)?,
             &item("compare_file", "With File…", None)?,
+            &item("compare_branch", "With Branch…", None)?,
+            &item("compare_revision", "With Revision…", None)?,
             &separator()?,
             &item("resolve_conflicts", "Resolve Git Conflicts…", None)?,
+        ],
+    )?;
+
+    let git = Submenu::with_items(
+        app,
+        "Git",
+        true,
+        &[
+            &item("show_commit", "Commit…", Some("CmdOrCtrl+K"))?,
+            &item("show_branches", "Branches…", Some("CmdOrCtrl+Alt+B"))?,
+            &separator()?,
+            &item("git_fetch", "Fetch", None)?,
+            &item("git_pull", "Pull", None)?,
+            &item("git_push", "Push…", None)?,
+            &item("git_cancel", "Cancel Fetch, Pull or Push", None)?,
+            &separator()?,
+            &item("git_stash", "Stash Changes…", None)?,
+            &item("git_unstash", "Unstash Changes…", None)?,
+            &item("git_abort", "Abort Merge or Rebase…", None)?,
+            &separator()?,
+            &item("git_log", "Show Log…", None)?,
+            &item("file_history", "Show File History…", None)?,
+            &item("toggle_blame", "Toggle Blame (Annotate)", None)?,
         ],
     )?;
 
@@ -165,11 +190,11 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
                 &quit,
             ],
         )?;
-        Menu::with_items(app, &[&app_menu, &file, &edit, &go, &view, &window])
+        Menu::with_items(app, &[&app_menu, &file, &edit, &go, &git, &view, &window])
     }
     #[cfg(not(target_os = "macos"))]
     {
-        Menu::with_items(app, &[&file, &edit, &go, &view, &window])
+        Menu::with_items(app, &[&file, &edit, &go, &git, &view, &window])
     }
 }
 

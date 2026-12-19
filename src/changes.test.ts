@@ -10,6 +10,7 @@ const status = (oid: string, files: [string, string][] = []): GitStatus => ({
   branch: { name: "main", oid, upstream: null, ahead: 0, behind: 0 },
   files: files.map(([path, xy]) => ({ path, xy, renamedFrom: null })),
   truncated: false,
+  merging: false,
 });
 
 describe("Changes", () => {

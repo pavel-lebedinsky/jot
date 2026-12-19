@@ -1,6 +1,9 @@
 //! Git support, through the local `git` command: running it (`runner`),
 //! the status of a working tree (`status`), and reading old versions of files.
 
+pub mod branches;
+mod commit;
+pub mod history;
 mod runner;
 mod status;
 
@@ -9,6 +12,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
+pub use commit::{CommitRequest, commit, head_message, rollback, stage};
 pub use status::{Detection, status};
 
 use crate::error::{AppError, IoResultExt, Result};

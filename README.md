@@ -192,13 +192,62 @@ In a folder inside a Git repository, Jot shows Git state (it needs `git` 2.25 or
   changes; a file that is staged but not committed yet is all green; untracked and conflicted
   files have no markers.
 
+- **Commit panel** (Cmd+K, or the third button on the activity bar, which shows the number of
+  changed files; only in a repository): changes are listed as _Changes_ (ticked) and
+  _Unversioned Files_ (not ticked), with _Merge Conflicts_ on top. Tick what to commit, type a
+  message (Cmd+Enter commits) and press **Commit**. Only the ticked files go into the commit;
+  anything else you had staged stays staged. _Amend last commit_ loads the last message. If a
+  hook rejects the commit, its output is shown and your message is kept. The message is kept
+  per repository as a draft. Right-click a file for **Show Diff** (the last commit against the
+  file, which you can edit), **Open** and **Rollback** (asks first; refused while the file has
+  unsaved edits). A conflicted file offers **Resolve…** (the three-way merge; applying saves
+  and stages the file) and **Mark as Resolved**. While a merge is in progress the button reads
+  _Commit Merge_ and commits everything staged.
+
+- **Context menus** carry the Git entries that apply to what you clicked. In the file tree and
+  the editor: Show History / Show Folder History, Compare with Last Commit (modified files),
+  Compare with Branch…, Annotate with Git Blame (editor), Resolve Conflicts… (conflicted
+  files), Commit File… / Commit Directory… (opens the commit panel with just that ticked), Add
+  to Git (untracked) and Rollback… (changed). Ignored files and folders outside a repository
+  get none; a file that is only staged gets no history entries (it has none yet). The commit
+  panel's menu adds Show History and Compare with Branch….
+- **Branches** (click the branch in the status bar, or Cmd+Option+B): local branches, then
+  remote ones that have no local twin. Pick one for **Checkout** (asks whether to carry
+  uncommitted changes over or stash them first), **New Branch from Here…**, **Rename…**,
+  **Delete** (asks again for a branch with unmerged commits), **Merge into Current**,
+  **Rebase Current onto This** and **Compare with Current** (the files that differ, each
+  opening a diff). Merge and rebase conflicts are resolved in the commit panel.
+- **Git menu**: Fetch, Pull (your own `pull.rebase` setting applies), Push… (lists the commits
+  that will go out; a branch without an upstream is published to `origin`; a rejected push
+  offers to pull first), Cancel, Stash Changes… / Unstash Changes… (pop or apply), and Abort
+  Merge or Rebase…. While a fetch, pull or push runs the status bar says so; click it to cancel.
+- **Git Log** (_Git → Show Log…_) opens its own view over the editor, in the manner of
+  JetBrains' Git tool window. A table of commits (branch, remote and tag labels, subject,
+  author, age) fills the top, 100 more loading as you scroll. Below it, the selected commit's
+  changed files are on the left and its full message, author, date and parents on the right.
+  Filter by message text, author, or branch (current, all, or any). Double-click a file for its
+  diff against the commit's first parent (merge commits too). Right-click a commit for Copy
+  Hash, Copy Message and New Branch from Here…; right-click a file for Show Diff, Compare with
+  Local, Open Local File, Show History for File and Copy Path. ↑/↓/Page keys move, Esc closes.
+- **File and folder history** (_Show History_ in the editor's and the file tree's right-click
+  menus, or _Git → Show File History…_): the same view limited to one file, following renames,
+  or to a folder. The file is in bold in each commit's file list; double-click a commit, or
+  press Enter, to see its change to that file; _Compare with Local_ puts the old version beside
+  the file you are editing. **Compare → With Branch… / With Revision…** compare the active file
+  with another version.
+- **Blame** (_Git → Toggle Blame_): a gutter beside the line numbers with the author and date of
+  each line, shaded by age. Hover for the commit message, click for the commit's actions. It
+  blames the text in the editor, so lines you typed read "Not Committed Yet".
+
 Jot runs the `git` command, so your own Git config, SSH keys and credential helpers apply.
 It never waits for a password prompt (`GIT_TERMINAL_PROMPT=0`) and never takes the index lock
 for status reads (`GIT_OPTIONAL_LOCKS=0`), so it does not get in the way of Git in a terminal.
 The status refreshes on start, when a file is saved and when the window gets focus.
 
-The plan for the rest (commit panel, branches, history) is in
-[`docs/plans/git.md`](docs/plans/git.md).
+The plan is in [`docs/plans/git.md`](docs/plans/git.md); how to test all of this by hand,
+with throwaway repositories from `scripts/git-fixtures.sh`, is in
+[`docs/plans/git-e2e.md`](docs/plans/git-e2e.md). Not done: a branch graph in the log,
+read-only tabs for old versions, asking for HTTPS passwords (use a credential helper or SSH).
 
 ### Settings
 
@@ -305,6 +354,11 @@ src/                     Frontend (TypeScript)
   commands.ts            Every command id and title (shared with the native menu)
   git.ts                 Git state for the window's folder: refreshes, tree colors, branch
   changes.ts             Which committed text each open tab's change markers compare with
+  commit.ts              The commit panel: file list, message, commit, rollback, conflicts
+  branches.ts            The branch popup and its actions; stash and unstash
+  remote.ts              Fetch, pull and push, one at a time, with progress and cancel
+  history.ts             Opening the log and file history; comparing with branches and revisions
+  gitlog.ts              The log view's controller: commits, filters, a commit's files, menus
   handlers.ts            What each command does
   menus.ts               What the file tree and editor context menus offer
   core/                  Pure logic, no DOM or Tauri imports, fully unit-tested
@@ -341,8 +395,9 @@ src-tauri/src/           Backend (Rust)
   launch.rs              Files handed to the app before the UI is ready
   cli.rs                 The `jot` command line (open, diff, merge)
   ipc.rs                 Socket between the command line and the running app
-  git/                   The `git` command: runner (lookup, timeouts, safe environment),
-                         status parsing, a file's last committed version
+  git/                   The `git` command: runner (lookup, timeouts, cancelling, safe
+                         environment), status parsing, commit and rollback, branches and
+                         remotes, log and blame
   dircompare.rs          Comparing two or three folders: which files differ or are missing
   lifecycle.rs           Close and quit handshakes: windows save before they go away
   menu.rs                Native menu bar

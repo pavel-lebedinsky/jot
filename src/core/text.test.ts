@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   basename,
+  dirname,
   detectLineEnding,
   diffRange,
   errorMessage,
@@ -93,5 +94,13 @@ describe("joinPath", () => {
     ["C:\\work", "src/main.rs", "C:\\work\\src\\main.rs"],
   ])("%s + %s", (folder, relative, expected) => {
     expect(joinPath(folder, relative)).toBe(expected);
+  });
+});
+
+describe("dirname", () => {
+  it("is the folder part, or empty for a bare name", () => {
+    expect(dirname("a/b/c.txt")).toBe("a/b");
+    expect(dirname("c.txt")).toBe("");
+    expect(dirname("a/c.txt")).toBe("a");
   });
 });

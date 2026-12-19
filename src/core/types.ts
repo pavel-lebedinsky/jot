@@ -23,7 +23,7 @@ export interface TabRecord extends ViewState {
   diskModified: number | null;
 }
 
-export type SidebarView = "files" | "search";
+export type SidebarView = "files" | "search" | "commit";
 
 export interface WorkspaceState {
   folder: string | null;
@@ -149,6 +149,15 @@ export interface GitStatus {
   branch: GitBranch;
   files: GitChangedFile[];
   truncated: boolean;
+  /** A merge is waiting to be committed. */
+  merging: boolean;
+}
+
+/** What to commit: only `paths` (relative to the repository root) go into it. */
+export interface CommitRequest {
+  message: string;
+  paths: string[];
+  amend: boolean;
 }
 
 /** What looking for a Git repository in a folder found. */
@@ -156,3 +165,66 @@ export type GitDetection =
   | ({ kind: "repository" } & GitStatus)
   | { kind: "notRepository" }
   | { kind: "unavailable"; reason: string };
+
+export interface BranchInfo {
+  /** `main`, or `origin/main` for a remote branch. */
+  name: string;
+  remote: boolean;
+  current: boolean;
+  upstream: string | null;
+  /** When the branch's last commit was made, in Unix seconds. */
+  date: number;
+}
+
+export interface StashEntry {
+  index: number;
+  message: string;
+}
+
+export interface GitCommit {
+  hash: string;
+  parents: string[];
+  author: string;
+  email: string;
+  /** Unix seconds. */
+  date: number;
+  /** Branches, tags and `HEAD` at this commit, as Git decorates them (`HEAD -> main`). */
+  refs: string[];
+  subject: string;
+  body: string;
+  /** Where the file being followed was called in this commit. */
+  path: string | null;
+}
+
+export interface LogQuery {
+  /** Only commits that touched this file, following renames. */
+  path?: string;
+  text?: string;
+  author?: string;
+  rev?: string;
+  /** Every branch and tag instead of one starting point. */
+  all?: boolean;
+  skip: number;
+  limit: number;
+}
+
+export interface FileChange {
+  /** `A`dded, `M`odified, `D`eleted, `R`enamed or `C`opied. */
+  status: string;
+  path: string;
+  oldPath: string | null;
+}
+
+export interface BlameCommit {
+  hash: string;
+  author: string;
+  date: number;
+  summary: string;
+  uncommitted: boolean;
+}
+
+export interface Blame {
+  commits: BlameCommit[];
+  /** For each line, an index into `commits`. */
+  lines: number[];
+}

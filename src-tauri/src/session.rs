@@ -62,6 +62,7 @@ pub enum SidebarView {
     #[default]
     Files,
     Search,
+    Commit,
 }
 
 /// The open folder and how the sidebar looked.

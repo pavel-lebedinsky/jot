@@ -2,6 +2,7 @@
 // merge view, and applies the outcome to the tab (or, for `git mergetool`,
 // to the merged file).
 
+import type { LogSession } from "./gitlog";
 import type { App, OpenTab } from "./app";
 import { parseConflicts } from "./core/conflicts";
 import { shortNames } from "./core/dircompare";
@@ -72,6 +73,8 @@ export interface CompareViewPort {
   /** Lists the files of compared folders until the user closes the list. */
   showFolders(request: FolderRequest): Promise<void>;
   showMerge(request: MergeRequest): Promise<MergeOutcome>;
+  /** The Git log or a file's history, until the user closes it. */
+  showLog(session: LogSession): Promise<void>;
 }
 
 export interface CompareDeps {
@@ -82,6 +85,7 @@ export interface CompareDeps {
     | "readFile"
     | "writeFile"
     | "gitHeadVersion"
+    | "gitBaseText"
     | "compareFolders"
     | "finishExternalRequest"
     | "closeWindow"
@@ -218,14 +222,17 @@ export class Compare {
     await this.diffWithTab(tab, { title: basename(path), text }, "right");
   }
 
-  /** Opens the three-way merge for a file with Git conflict markers. */
-  async resolveConflicts(): Promise<void> {
+  /**
+   * Opens the three-way merge for the active tab, a file with Git conflict
+   * markers. Returns whether a result was applied to the tab.
+   */
+  async resolveConflicts(): Promise<boolean> {
     const tab = this.anyTab();
-    if (!tab) return;
+    if (!tab) return false;
     const conflicted = parseConflicts(this.deps.editor.getText(tab.id));
     if (conflicted === null) {
       void this.deps.dialogs.showInfo(`"${tab.title}" has no Git conflict markers.`);
-      return;
+      return false;
     }
     const outcome = await this.deps.view.showMerge({
       title: `Resolve conflicts in ${tab.title}`,
@@ -235,6 +242,87 @@ export class Compare {
       remote: { title: conflicted.remoteLabel || "Theirs", text: conflicted.remote },
     });
     if (outcome.applied) this.deps.editor.editText(tab.id, outcome.text);
+    return outcome.applied;
+  }
+
+  /**
+   * Resolves the conflicts of a file in the merge view and, if a result is
+   * applied, saves it. Returns whether that happened.
+   */
+  async resolveFile(path: string): Promise<boolean> {
+    if (this.deps.view.isOpen) return false;
+    await this.deps.app.openPath(path);
+    if (this.deps.app.activePath !== path) return false;
+    return (await this.resolveConflicts()) && (await this.deps.app.save());
+  }
+
+  /**
+   * Two versions of a file, for history. The left one is read-only; the
+   * right is either read-only text or a file in the working tree, which can
+   * be edited.
+   */
+  async versions(options: {
+    fileName: string;
+    left: { title: string; text: string };
+    right: { title: string; text: string } | { path: string };
+  }): Promise<void> {
+    // Not guarded by `isOpen`: the log opens these over itself.
+    let right: Source;
+    if ("path" in options.right) {
+      const source = await this.source(
+        options.right.path,
+        `${basename(options.right.path)} (current)`,
+      );
+      if (source === null) return;
+      right = source;
+    } else {
+      right = {
+        path: null,
+        title: options.right.title,
+        text: normalizeNewlines(options.right.text),
+      };
+    }
+    const result = await this.deps.view.showDiff({
+      title: `${options.left.title} ↔ ${right.title}`,
+      fileName: options.fileName,
+      left: {
+        title: options.left.title,
+        text: normalizeNewlines(options.left.text),
+        editable: false,
+      },
+      right: { title: right.title, text: right.text, editable: right.path !== null },
+    });
+    if (right.path !== null && result.right !== right.text)
+      await this.applyEdit(right.path, result.right);
+  }
+
+  /** Shows the Git log, or a file's history, in its own view. */
+  async showLog(session: LogSession): Promise<void> {
+    const shown = this.deps.view.showLog(session);
+    void session.start();
+    await shown;
+  }
+
+  /** The file's last committed version against its current text, which can be edited. */
+  async fileWithLastCommit(path: string): Promise<void> {
+    if (this.deps.view.isOpen) return;
+    let committed: string | null;
+    try {
+      committed = await this.deps.backend.gitBaseText(path);
+    } catch (error) {
+      this.report(error);
+      return;
+    }
+    const current = await this.source(path);
+    if (current === null) return;
+    await this.compareSources([
+      {
+        path: null,
+        title: `${basename(path)} (last commit)`,
+        text: normalizeNewlines(committed ?? ""),
+      },
+      current,
+    ]);
   }
 
   /** A diff or merge from `jot diff`/`jot merge`; closes the window when done. */

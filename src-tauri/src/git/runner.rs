@@ -2,10 +2,13 @@
 //! nobody can give, and limiting how long it may take.
 
 use std::{
-    io::Read,
+    io::{Read, Write},
     path::{Path, PathBuf},
     process::{Command, Stdio},
-    sync::OnceLock,
+    sync::{
+        OnceLock,
+        atomic::{AtomicBool, Ordering},
+    },
     thread,
     time::{Duration, Instant},
 };
@@ -29,6 +32,45 @@ pub fn run(dir: &Path, args: &[&str]) -> Result<String> {
 /// Runs `git -C dir args…` and returns its raw output. Fails with Git's own
 /// message if the command fails, and if it takes longer than `timeout`.
 pub fn run_bytes(dir: &Path, args: &[&str], timeout: Duration) -> Result<Vec<u8>> {
+    execute(dir, args, timeout, &Options::default())
+}
+
+/// Runs `git` with `input` on its standard input.
+pub fn run_with_input(dir: &Path, args: &[&str], input: &[u8]) -> Result<Vec<u8>> {
+    let options = Options {
+        input: Some(input),
+        cancel: None,
+    };
+    execute(dir, args, DEFAULT_TIMEOUT, &options)
+}
+
+/// Set by [`cancel_network`]; ends the running fetch, pull or push.
+static CANCEL_NETWORK: AtomicBool = AtomicBool::new(false);
+
+/// Runs a command that talks to a remote. It has no time limit, since a big
+/// push can take as long as it takes, but it can be cancelled.
+pub fn run_network(dir: &Path, args: &[&str]) -> Result<String> {
+    CANCEL_NETWORK.store(false, Ordering::SeqCst);
+    let options = Options {
+        input: None,
+        cancel: Some(&CANCEL_NETWORK),
+    };
+    let bytes = execute(dir, args, Duration::from_secs(24 * 60 * 60), &options)?;
+    Ok(String::from_utf8_lossy(&bytes).into_owned())
+}
+
+/// Stops the running fetch, pull or push, if any.
+pub fn cancel_network() {
+    CANCEL_NETWORK.store(true, Ordering::SeqCst);
+}
+
+#[derive(Default)]
+struct Options<'a> {
+    input: Option<&'a [u8]>,
+    cancel: Option<&'a AtomicBool>,
+}
+
+fn execute(dir: &Path, args: &[&str], timeout: Duration, options: &Options) -> Result<Vec<u8>> {
     let executable =
         executable().ok_or_else(|| AppError::Unavailable("git is not installed".into()))?;
     let mut child = Command::new(executable)
@@ -42,11 +84,24 @@ pub fn run_bytes(dir: &Path, args: &[&str], timeout: Duration) -> Result<Vec<u8>
         .env("GIT_OPTIONAL_LOCKS", "0")
         // Stable messages.
         .env("LC_ALL", "C")
-        .stdin(Stdio::null())
+        .stdin(if options.input.is_some() {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|err| AppError::Unavailable(format!("cannot run git: {err}")))?;
+
+    // Feed the input from a thread too: Git may write before it has read it all.
+    let feeder = options.input.and_then(|input| {
+        let mut stdin = child.stdin.take()?;
+        let input = input.to_vec();
+        Some(thread::spawn(move || {
+            let _ = stdin.write_all(&input);
+        }))
+    });
 
     // Drain both pipes while waiting, or a chatty command would block on a
     // full pipe.
@@ -66,11 +121,23 @@ pub fn run_bytes(dir: &Path, args: &[&str], timeout: Duration) -> Result<Vec<u8>
                     timeout.as_secs()
                 )));
             }
+            Ok(None)
+                if options
+                    .cancel
+                    .is_some_and(|flag| flag.load(Ordering::SeqCst)) =>
+            {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(AppError::Unavailable("cancelled".into()));
+            }
             Ok(None) => thread::sleep(Duration::from_millis(2)),
             Err(err) => return Err(AppError::Unavailable(format!("cannot run git: {err}"))),
         }
     };
 
+    if let Some(feeder) = feeder {
+        let _ = feeder.join();
+    }
     let output = stdout.join().unwrap_or_default();
     if status.success() {
         return Ok(output);

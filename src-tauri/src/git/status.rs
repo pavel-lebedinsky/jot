@@ -46,6 +46,8 @@ pub struct RepoStatus {
     pub branch: Branch,
     pub files: Vec<ChangedFile>,
     pub truncated: bool,
+    /// A merge is waiting to be committed.
+    pub merging: bool,
 }
 
 /// What looking for a repository in a folder found.
@@ -97,6 +99,7 @@ pub fn status(folder: &Path) -> Result<Detection> {
     let truncated = files.len() > MAX_FILES;
     files.truncate(MAX_FILES);
     Ok(Detection::Repository(RepoStatus {
+        merging: super::commit::is_merging(Path::new(top.trim_end())),
         root,
         branch,
         files,
