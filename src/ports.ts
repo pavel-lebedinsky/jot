@@ -103,7 +103,7 @@ export interface Backend {
 
 /** An entry of a context menu. */
 export type MenuItem =
-  | { label: string; action: () => void; enabled?: boolean }
+  | { label: string; action: () => void; enabled?: boolean; checked?: boolean }
   | { separator: true }
   /** Cut, Copy and Paste as the system provides them. */
   | { native: "cut" | "copy" | "paste" };

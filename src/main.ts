@@ -76,10 +76,15 @@ async function main(): Promise<void> {
     backend,
     dialogs,
     editor,
-    tabBar: new TabBar(element("tabs"), {
-      onSelect: (id) => app.selectTab(id),
-      onClose: (id) => void app.closeTab(id),
-    }),
+    tabBar: new TabBar(
+      element("tabs"),
+      {
+        onSelect: (id) => app.selectTab(id),
+        onClose: (id) => void app.closeTab(id),
+        onNew: () => app.newTab(),
+      },
+      tauriContextMenu,
+    ),
     statusBar,
     window: tauriWindow,
   });

@@ -14,14 +14,16 @@ but not yet released.
 
 ### Files and tabs
 
-| Feature                                                                                             | Shortcut                        |
-| --------------------------------------------------------------------------------------------------- | ------------------------------- |
-| New tab / Open files / Open folder                                                                  | Cmd+N / Cmd+O / Cmd+Shift+O     |
-| Save / Save As / Save All                                                                           | Cmd+S / Cmd+Shift+S / Cmd+Alt+S |
-| Close tab (asks before discarding unsaved changes)                                                  | Cmd+W, middle-click             |
-| Next / previous tab                                                                                 | Ctrl+Tab / Ctrl+Shift+Tab       |
-| Reveal the current file in Finder                                                                   | File menu                       |
-| Open from Finder ("Open With"), the Dock icon, drag and drop onto the window, or `open -a Jot file` | —                               |
+| Feature                                                                                             | Shortcut                                               |
+| --------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
+| New tab / Open files / Open folder                                                                  | Cmd+N / Cmd+O / Cmd+Shift+O                            |
+| New tab from the tab bar                                                                            | **+** at its right end, or double-click its empty part |
+| Go to any open tab from a list (the active one checked, unsaved ones marked ●)                      | **⌄** at the tab bar's right end                       |
+| Save / Save As / Save All                                                                           | Cmd+S / Cmd+Shift+S / Cmd+Alt+S                        |
+| Close tab (asks before discarding unsaved changes)                                                  | Cmd+W, middle-click                                    |
+| Next / previous tab                                                                                 | Ctrl+Tab / Ctrl+Shift+Tab                              |
+| Reveal the current file in Finder                                                                   | File menu                                              |
+| Open from Finder ("Open With"), the Dock icon, drag and drop onto the window, or `open -a Jot file` | —                                                      |
 
 ### Windows
 
@@ -54,6 +56,8 @@ window closes:
   right-clicked one) and opens it. It never replaces an existing file.
 - **Unsaved tabs** are titled after the first line of their text that is not blank, cut to 20
   characters with `...` when longer; with no text they are "Untitled".
+- **Many tabs**: tabs shrink to a readable width, then the tab bar scrolls; **‹** and **›**
+  appear at its right end while tabs don't fit (a mouse wheel scrolls it too).
 - **Close Folder** puts the folder away with its tabs and leaves an empty window.
 - A folder window with no files open shows nothing but a few hints (Go to File, Open File,
   New Tab); closing its last tab leaves it that way instead of opening an empty Untitled

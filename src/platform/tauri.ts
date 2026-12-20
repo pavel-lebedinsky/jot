@@ -1,7 +1,7 @@
 // Tauri implementations of the ports in `ports.ts`.
 
 import { invoke } from "@tauri-apps/api/core";
-import { Menu, MenuItem, PredefinedMenuItem } from "@tauri-apps/api/menu";
+import { CheckMenuItem, Menu, MenuItem, PredefinedMenuItem } from "@tauri-apps/api/menu";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { readText, writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { ask, confirm, message, open, save } from "@tauri-apps/plugin-dialog";
@@ -148,12 +148,21 @@ let lastMenu: Menu | null = null;
 export const tauriContextMenu: ContextMenuPort = {
   async show(items) {
     const native = { cut: "Cut", copy: "Copy", paste: "Paste" } as const;
-    const built: (MenuItem | PredefinedMenuItem)[] = [];
+    const built: (MenuItem | CheckMenuItem | PredefinedMenuItem)[] = [];
     for (const item of items) {
       if ("separator" in item) {
         built.push(await PredefinedMenuItem.new({ item: "Separator" }));
       } else if ("native" in item) {
         built.push(await PredefinedMenuItem.new({ item: native[item.native] }));
+      } else if (item.checked !== undefined) {
+        built.push(
+          await CheckMenuItem.new({
+            text: item.label,
+            enabled: item.enabled ?? true,
+            checked: item.checked,
+            action: () => item.action(),
+          }),
+        );
       } else {
         built.push(
           await MenuItem.new({
