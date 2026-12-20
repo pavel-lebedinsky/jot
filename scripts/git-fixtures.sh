@@ -76,6 +76,10 @@ g push -q -u origin main
 g branch feature/login
 g branch "feature/a-very-long-branch-name-that-should-be-cut-short-in-the-status-bar-ellipsis"
 g branch release/1.0
+# Branches named like a folder (src/, docs/): Git calls such a name
+# ambiguous unless revisions end with `--`.
+g branch src
+g branch docs
 
 # Changes in the working tree, one of each kind.
 printf 'line 1\nline 2 changed\nLINE 3 EDITED\nline 4\nline 5\nline 6\n' >src/app.ts

@@ -4,6 +4,8 @@
 pub mod branches;
 mod commit;
 pub mod history;
+#[cfg(test)]
+mod names_like_paths;
 mod runner;
 mod status;
 
@@ -16,7 +18,7 @@ pub use commit::{CommitRequest, commit, head_message, rollback, stage};
 pub use status::{Detection, status};
 
 use crate::error::{AppError, IoResultExt, Result};
-use runner::run;
+use runner::{Git, run};
 
 /// The repository's top folder and `path` inside it, as Git spells paths.
 fn locate(path: &Path) -> Result<(PathBuf, String)> {
@@ -42,7 +44,10 @@ fn locate(path: &Path) -> Result<(PathBuf, String)> {
 /// The contents of `path` as of the last commit (`HEAD`) of its repository.
 pub fn head_version(path: &Path) -> Result<String> {
     let (top, spec) = locate(path)?;
-    run(&top, &["show", &format!("HEAD:{spec}")])
+    Git::new(&top)
+        .arg("show")
+        .revisions([format!("HEAD:{spec}")])
+        .text()
 }
 
 /// What change markers compare `path` against: its last committed text, or
@@ -61,7 +66,11 @@ pub fn base_text(path: &Path) -> Result<Option<String>> {
     if run(&top, &["ls-files", "-u", "--", &literal]).is_ok_and(|unmerged| !unmerged.is_empty()) {
         return Ok(None);
     }
-    match run(&top, &["show", &format!("HEAD:{spec}")]) {
+    match Git::new(&top)
+        .arg("show")
+        .revisions([format!("HEAD:{spec}")])
+        .text()
+    {
         Ok(text) => Ok(Some(text)),
         Err(AppError::NotUtf8 { .. }) => Ok(None),
         // Not in `HEAD`: new if it is in the index, otherwise untracked.

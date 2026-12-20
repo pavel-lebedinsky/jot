@@ -3,9 +3,10 @@
 //! the slow ones.
 //!
 //! Every call goes through [`Git`], which decides three things in one place:
-//! how long the command may run ([`Limit`]), that values typed by the user
-//! can never be read as options ([`Git::operands`], [`Git::paths`]), and that
-//! on Windows no console window flashes up.
+//! how long the command may run ([`Limit`]); that values typed by the user
+//! are never read as options, and revisions never as paths ([`Git::names`],
+//! [`Git::revisions`], [`Git::paths`]); and that on Windows no console window
+//! flashes up.
 
 use std::{
     ffi::{OsStr, OsString},
@@ -56,7 +57,26 @@ pub struct Git<'a> {
     args: Vec<OsString>,
     input: Option<&'a [u8]>,
     limit: Limit,
+    /** Whether `--` has been added: revisions end there, paths start there. */
+    separated: bool,
 }
+
+/// Commands whose arguments may be revisions or paths. A revision passed to
+/// one of these needs `--` after it, or a branch named like a file (`prod`
+/// next to a `prod/` folder) is "ambiguous" and the command fails.
+const TAKES_PATHS: &[&str] = &[
+    "log",
+    "diff",
+    "show",
+    "blame",
+    "rev-list",
+    "grep",
+    "checkout",
+    "restore",
+    "reset",
+    "shortlog",
+    "whatchanged",
+];
 
 impl<'a> Git<'a> {
     pub fn new(dir: &'a Path) -> Self {
@@ -65,6 +85,7 @@ impl<'a> Git<'a> {
             args: Vec::new(),
             input: None,
             limit: Limit::Quick,
+            separated: false,
         }
     }
 
@@ -79,20 +100,47 @@ impl<'a> Git<'a> {
         self
     }
 
-    /// Branch names, revisions and other values that may come from the user:
+    /// Branch names and other values that may come from the user, for
+    /// commands that never take paths (`switch`, `branch`, `merge`, `rebase`):
     /// after `--end-of-options`, so `--output=…` is a name, not an option.
-    pub fn operands<S: AsRef<OsStr>>(self, values: impl IntoIterator<Item = S>) -> Self {
+    /// Commands that do take paths need [`Git::revisions`].
+    pub fn names<S: AsRef<OsStr>>(self, values: impl IntoIterator<Item = S>) -> Self {
+        debug_assert!(
+            !self.takes_paths(),
+            "git {:?} takes paths: pass revisions with `revisions`",
+            self.args.first()
+        );
         self.arg("--end-of-options").args(values)
+    }
+
+    /// Revisions (branches, tags, hashes, `rev:path`) for commands that also
+    /// take paths: between `--end-of-options` and `--`, so they are neither
+    /// options nor file names. Any [`Git::paths`] go after them.
+    pub fn revisions<S: AsRef<OsStr>>(self, values: impl IntoIterator<Item = S>) -> Self {
+        let mut git = self.arg("--end-of-options").args(values).arg("--");
+        git.separated = true;
+        git
     }
 
     /// Paths relative to the repository's top folder, matched literally
     /// (no globs), after `--`.
-    pub fn paths<S: AsRef<str>>(self, paths: impl IntoIterator<Item = S>) -> Self {
-        self.arg("--").args(
+    pub fn paths<S: AsRef<str>>(mut self, paths: impl IntoIterator<Item = S>) -> Self {
+        if !self.separated {
+            self = self.arg("--");
+            self.separated = true;
+        }
+        self.args(
             paths
                 .into_iter()
                 .map(|path| format!(":(literal){}", path.as_ref())),
         )
+    }
+
+    fn takes_paths(&self) -> bool {
+        self.args
+            .first()
+            .and_then(|command| command.to_str())
+            .is_some_and(|command| TAKES_PATHS.contains(&command))
     }
 
     /// Runs it in another folder.
@@ -429,13 +477,13 @@ mod tests {
     }
 
     #[test]
-    fn operands_are_never_read_as_options() {
+    fn revisions_are_never_read_as_options() {
         let dir = super::super::testing::repo();
         let out = dir.path().join("written");
         let rev = format!("--output={}", out.display());
         let error = Git::new(dir.path())
             .arg("log")
-            .operands([&rev])
+            .revisions([&rev])
             .text()
             .unwrap_err();
         assert!(!out.exists(), "the value was taken as an option");

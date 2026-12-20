@@ -125,24 +125,28 @@ pub fn log(folder: &Path, query: &LogQuery) -> Result<Vec<Commit>> {
     if query.all {
         git = git.arg("--all");
     } else {
-        git = git.operands([query.rev.as_deref().unwrap_or("HEAD")]);
+        git = git.revisions([query.rev.as_deref().unwrap_or("HEAD")]);
     }
     if let Some(pathspec) = pathspec {
         git = git.paths([pathspec]);
     }
     // The folder the history is read in: the repository's top for a path.
     let git = git.in_dir(&top);
-    match git.text() {
-        Ok(output) => Ok(parse_log(&output)),
-        // A repository without commits has an empty history.
-        Err(AppError::Unavailable(message))
-            if message.contains("does not have any commits")
-                || message.contains("unknown revision") && query.rev.is_none() =>
-        {
-            Ok(Vec::new())
-        }
-        Err(error) => Err(error),
+    // A repository without commits has an empty history (not an error).
+    if !query.all && query.rev.is_none() && !exists(&top, "HEAD^{commit}") {
+        return Ok(Vec::new());
     }
+    git.text().map(|output| parse_log(&output))
+}
+
+/// Whether `object` (`main`, `HEAD^{commit}`, `HEAD~2:src/a.ts`) names
+/// something in the repository. Asked of Git directly, not read from the
+/// wording of an error.
+fn exists(folder: &Path, object: &str) -> bool {
+    Git::new(folder)
+        .args(["cat-file", "-e"])
+        .names([object])
+        .succeeds()
 }
 
 fn parse_log(output: &str) -> Vec<Commit> {
@@ -203,7 +207,7 @@ pub fn commit_changes(folder: &Path, hash: &str) -> Result<Vec<FileChange>> {
 pub fn diff_names(folder: &Path, from: &str, to: &str) -> Result<Vec<FileChange>> {
     let output = Git::new(folder)
         .args(["diff", "--name-status", "-z", "-M", "--no-color"])
-        .operands([from, to])
+        .revisions([from, to])
         .text()?;
     Ok(parse_name_status(&output))
 }
@@ -239,25 +243,22 @@ fn parse_name_status(output: &str) -> Vec<FileChange> {
 /// `path` (relative to the repository's top folder) as of `rev`; `None` if
 /// the revision has no such file.
 pub fn show_file(folder: &Path, rev: &str, path: &str) -> Result<Option<String>> {
-    let shown = Git::new(folder)
-        .arg("show")
-        .operands([format!("{rev}:{path}")])
-        .text();
-    match shown {
+    // A revision that does not exist is an error to show; a file that is not
+    // in an existing revision is simply absent there.
+    if !exists(folder, &format!("{rev}^{{commit}}")) {
+        return Err(AppError::Unavailable(format!("unknown revision: {rev}")));
+    }
+    let object = format!("{rev}:{path}");
+    if !exists(folder, &object) {
+        return Ok(None);
+    }
+    match Git::new(folder).arg("show").revisions([object]).text() {
         Ok(text) => Ok(Some(text)),
         Err(AppError::NotUtf8 { .. }) => Err(AppError::Unavailable(format!(
             "{path} is a binary file at {rev}"
         ))),
-        // Only "no such file there" means absent; a bad revision or a
-        // timeout is an error to show.
-        Err(AppError::Unavailable(message)) if is_missing_path(&message) => Ok(None),
         Err(error) => Err(error),
     }
-}
-
-/// Git's ways of saying a revision has no file at that path.
-fn is_missing_path(message: &str) -> bool {
-    message.contains("does not exist in") || message.contains("exists on disk, but not in")
 }
 
 /// The empty tree's id, in the repository's own hash (SHA-1 or SHA-256).

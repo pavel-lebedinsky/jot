@@ -83,7 +83,7 @@ fn parse_branches(output: &str) -> Vec<BranchInfo> {
 pub fn checkout(folder: &Path, name: &str, remote: bool) -> Result<()> {
     let git = Git::new(folder).arg("switch");
     let git = if remote { git.arg("--track") } else { git };
-    git.operands([name]).limit(Limit::Long).bytes().map(drop)
+    git.names([name]).limit(Limit::Long).bytes().map(drop)
 }
 
 /// Creates a branch at `start` (the current commit by default) and switches to it.
@@ -91,7 +91,7 @@ pub fn create(folder: &Path, name: &str, start: Option<&str>) -> Result<()> {
     // `-c` takes the name as its value, so it cannot be an option.
     Git::new(folder)
         .args(["switch", "-c", name])
-        .operands(start)
+        .names(start)
         .limit(Limit::Long)
         .bytes()
         .map(drop)
@@ -100,7 +100,7 @@ pub fn create(folder: &Path, name: &str, start: Option<&str>) -> Result<()> {
 pub fn rename(folder: &Path, from: &str, to: &str) -> Result<()> {
     Git::new(folder)
         .args(["branch", "-m"])
-        .operands([from, to])
+        .names([from, to])
         .bytes()
         .map(drop)
 }
@@ -109,7 +109,7 @@ pub fn rename(folder: &Path, from: &str, to: &str) -> Result<()> {
 pub fn delete(folder: &Path, name: &str, force: bool) -> Result<()> {
     Git::new(folder)
         .args(["branch", if force { "-D" } else { "-d" }])
-        .operands([name])
+        .names([name])
         .bytes()
         .map(drop)
 }
@@ -119,7 +119,7 @@ pub fn delete(folder: &Path, name: &str, force: bool) -> Result<()> {
 pub fn merge(folder: &Path, name: &str) -> Result<String> {
     Git::new(folder)
         .args(["merge", "--no-edit"])
-        .operands([name])
+        .names([name])
         .limit(Limit::Long)
         .lossy()
 }
@@ -127,7 +127,7 @@ pub fn merge(folder: &Path, name: &str) -> Result<String> {
 pub fn rebase(folder: &Path, onto: &str) -> Result<String> {
     Git::new(folder)
         .arg("rebase")
-        .operands([onto])
+        .names([onto])
         .limit(Limit::Long)
         .lossy()
 }
@@ -255,7 +255,11 @@ pub fn outgoing(folder: &Path) -> Result<Vec<String>> {
     } else {
         "HEAD"
     };
-    let output = run(folder, &["log", "--format=%s", "-n", "200", range]).unwrap_or_default();
+    let output = Git::new(folder)
+        .args(["log", "--format=%s", "-n", "200"])
+        .revisions([range])
+        .text()
+        .unwrap_or_default();
     Ok(output.lines().map(str::to_owned).collect())
 }
 
