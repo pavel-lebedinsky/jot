@@ -48,13 +48,15 @@ check_tests() { run npx vitest run; }
 check_clippy() { run cargo clippy --manifest-path "$CARGO_MANIFEST" --all-targets -- -D warnings; }
 # The git tests build real repositories. Run them without this machine's
 # system and user git settings (macOS's git, for one, names a new
-# repository's first branch "main"), so they pass or fail as on CI. Git for
-# Windows keeps settings it needs in its system file, so it keeps them.
+# repository's first branch "main") and with Git for Windows' CRLF line
+# endings instead (scripts/test.gitconfig), so they fail here as on CI.
+# Git for Windows keeps settings it needs in its system file, so it keeps them.
 check_rust_tests() {
   if [ "$(os_name)" = windows ]; then
     run cargo test --manifest-path "$CARGO_MANIFEST"
   else
-    GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null run cargo test --manifest-path "$CARGO_MANIFEST"
+    GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="$ROOT_DIR/scripts/test.gitconfig" \
+      run cargo test --manifest-path "$CARGO_MANIFEST"
   fi
 }
 check_shell() { run shellcheck --external-sources --source-path=SCRIPTDIR scripts/*.sh; }

@@ -181,6 +181,9 @@ pub(crate) mod testing {
             vec!["config", "user.email", "test@example.com"],
             vec!["config", "user.name", "Test"],
             vec!["config", "commit.gpgsign", "false"],
+            // Git for Windows turns on CRLF line endings for checkouts;
+            // tests compare file contents with "\n".
+            vec!["config", "core.autocrlf", "false"],
         ] {
             run(dir.path(), &args).unwrap();
         }

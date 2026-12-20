@@ -493,14 +493,15 @@ mod tests {
     #[test]
     fn paths_are_literal() {
         let dir = super::super::testing::repo();
-        std::fs::write(dir.path().join("a*.txt"), "x").unwrap();
-        std::fs::write(dir.path().join("ab.txt"), "x").unwrap();
+        // As a glob `[a].txt` would match `a.txt`; both names work on Windows.
+        std::fs::write(dir.path().join("[a].txt"), "x").unwrap();
+        std::fs::write(dir.path().join("a.txt"), "x").unwrap();
         let listed = Git::new(dir.path())
             .args(["ls-files", "--others"])
-            .paths(["a*.txt"])
+            .paths(["[a].txt"])
             .text()
             .unwrap();
-        assert_eq!(listed.trim(), "a*.txt");
+        assert_eq!(listed.trim(), "[a].txt");
     }
 
     #[cfg(unix)]

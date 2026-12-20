@@ -306,17 +306,21 @@ mod tests {
     fn rolls_back_files_with_odd_names_together() {
         let dir = repo();
         let root = dir.path();
-        let names = ["a b.txt", "[x].txt", "*.txt", "ünï.txt"];
-        for name in names {
+        // Windows forbids `*` in file names; `[x]` is a glob too, and allowed.
+        let mut names = vec!["a b.txt", "[x].txt", "x.txt", "ünï.txt"];
+        if cfg!(unix) {
+            names.push("*.txt");
+        }
+        for name in &names {
             fs::write(root.join(name), "1\n").unwrap();
         }
         commit_all(root, "base");
-        for name in names {
+        for name in &names {
             fs::write(root.join(name), "2\n").unwrap();
         }
-        let paths: Vec<String> = names.map(String::from).to_vec();
+        let paths: Vec<String> = names.iter().map(|name| name.to_string()).collect();
         rollback(root, &paths).unwrap();
-        for name in names {
+        for name in &names {
             assert_eq!(
                 fs::read_to_string(root.join(name)).unwrap(),
                 "1\n",
