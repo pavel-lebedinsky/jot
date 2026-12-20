@@ -20,8 +20,33 @@ export function basename(path: string): string {
 
 export const UNTITLED = "Untitled";
 
-export function tabTitle(path: string | null): string {
-  return path === null ? UNTITLED : basename(path);
+/** How many characters of an unsaved tab's first line its title shows. */
+export const TITLE_LENGTH = 20;
+/** How much of an unsaved tab's text is searched for a line to name it after. */
+export const TITLE_SCAN = 4096;
+
+/**
+ * A saved tab is named after its file. An unsaved one is named after the first
+ * line of its text that is not blank, cut to 20 characters with "..." when longer.
+ */
+export function tabTitle(path: string | null, text = ""): string {
+  if (path !== null) return basename(path);
+  const trimmed = firstNonBlankLine(text);
+  if (trimmed === null) return UNTITLED;
+  const chars = Array.from(trimmed);
+  return chars.length > TITLE_LENGTH ? `${chars.slice(0, TITLE_LENGTH).join("")}...` : trimmed;
+}
+
+/** The first line of `text` with something on it, trimmed; `null` if there is none. */
+function firstNonBlankLine(text: string): string | null {
+  for (let start = 0; start < text.length;) {
+    const end = text.indexOf("\n", start);
+    const line = text.slice(start, end === -1 ? text.length : end).trim();
+    if (line !== "") return line;
+    if (end === -1) break;
+    start = end + 1;
+  }
+  return null;
 }
 
 /** Turns anything thrown (including backend `{ kind, message }` errors) into text. */

@@ -4,8 +4,8 @@
 
 import { diskStatus } from "./core/disk";
 import { SessionPersister } from "./core/persister";
-import { TabList, type TabPatch } from "./core/tabs";
-import { basename, errorMessage, tabTitle } from "./core/text";
+import { type Tab, TabList, type TabPatch } from "./core/tabs";
+import { basename, errorMessage, TITLE_SCAN, tabTitle } from "./core/text";
 import {
   DEFAULT_WORKSPACE,
   MANIFEST_VERSION,
@@ -151,7 +151,7 @@ export class App {
 
   get activeTab(): OpenTab | null {
     const tab = this.tabs.active;
-    return tab ? { id: tab.id, title: tabTitle(tab.path), path: tab.path } : null;
+    return tab ? { id: tab.id, title: this.titleOf(tab), path: tab.path } : null;
   }
 
   /** Whether the file open at `path` has edits that are not saved. */
@@ -165,7 +165,7 @@ export class App {
   }
 
   get openTabs(): OpenTab[] {
-    return this.tabs.all.map((tab) => ({ id: tab.id, title: tabTitle(tab.path), path: tab.path }));
+    return this.tabs.all.map((tab) => ({ id: tab.id, title: this.titleOf(tab), path: tab.path }));
   }
 
   newTab(): void {
@@ -184,7 +184,7 @@ export class App {
   async closeTab(id = this.tabs.activeId): Promise<void> {
     const tab = id === null ? undefined : this.tabs.get(id);
     if (!tab) return;
-    if (tab.dirty && !(await this.deps.dialogs.confirmDiscard(tabTitle(tab.path)))) return;
+    if (tab.dirty && !(await this.deps.dialogs.confirmDiscard(this.titleOf(tab)))) return;
     this.removeTab(tab.id);
     // A folder window may be left empty; a plain window always has a tab.
     if (this.tabs.all.length === 0 && this.workspaceState.folder === null) this.newTab();
@@ -267,8 +267,11 @@ export class App {
 
   /** Called by the editor whenever the user changes a tab's text. */
   onTextChanged(id: string): void {
-    if (!this.tabs.get(id)?.dirty) {
-      this.tabs.update(id, { dirty: true });
+    const tab = this.tabs.get(id);
+    const becameDirty = !tab?.dirty;
+    if (becameDirty) this.tabs.update(id, { dirty: true });
+    // An unsaved tab is named after its text: redraw when an edit renames it.
+    if (becameDirty || (tab.path === null && this.titleOf(tab) !== this.shownTitles.get(id))) {
       this.render();
     }
     this.persister.contentChanged(id);
@@ -378,6 +381,11 @@ export class App {
     this.render();
   }
 
+  private titleOf(tab: Tab): string {
+    if (tab.path !== null) return tabTitle(tab.path);
+    return tabTitle(null, this.deps.editor.getTextStart(tab.id, TITLE_SCAN));
+  }
+
   private updateTab(id: string, patch: TabPatch): void {
     this.tabs.update(id, patch);
     this.render();
@@ -429,11 +437,16 @@ export class App {
     };
   }
 
+  /** The titles the tab bar shows, to redraw only when one changes. */
+  private readonly shownTitles = new Map<string, string>();
+
   private render(): void {
+    this.shownTitles.clear();
+    for (const tab of this.tabs.all) this.shownTitles.set(tab.id, this.titleOf(tab));
     this.deps.tabBar.render(
       this.tabs.all.map((tab) => ({
         id: tab.id,
-        title: tabTitle(tab.path),
+        title: this.shownTitles.get(tab.id) ?? this.titleOf(tab),
         tooltip:
           tab.path === null ? tabTitle(null) : `${tab.path}${tab.deleted ? " (deleted)" : ""}`,
         dirty: tab.dirty,
@@ -445,7 +458,7 @@ export class App {
     // With several windows, the folder name tells them apart.
     const folder = this.workspaceState.folder;
     const parts = [
-      active ? `${active.dirty ? "• " : ""}${tabTitle(active.path)}` : null,
+      active ? `${active.dirty ? "• " : ""}${this.titleOf(active)}` : null,
       folder === null ? null : basename(folder),
       "Jot",
     ];

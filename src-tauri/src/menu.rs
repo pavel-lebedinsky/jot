@@ -7,6 +7,8 @@ use tauri::{
     menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu},
 };
 
+use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
+
 use crate::{lifecycle, recent, recent::Recents, windows};
 
 pub const MENU_ACTION_EVENT: &str = "menu-action";
@@ -228,7 +230,13 @@ fn recent_menu(app: &AppHandle) -> tauri::Result<Submenu<tauri::Wry>> {
         .zip(recent::labels(&folders, home.as_deref()))
     {
         let id = format!("{OPEN_RECENT}{}", folder.display());
-        menu.append(&MenuItem::with_id(app, id, label, true, None::<&str>)?)?;
+        menu.append(&MenuItem::with_id(
+            app,
+            id,
+            recent::menu_text(&label),
+            true,
+            None::<&str>,
+        )?)?;
     }
     menu.append(&PredefinedMenuItem::separator(app)?)?;
     menu.append(&MenuItem::with_id(
@@ -239,6 +247,13 @@ fn recent_menu(app: &AppHandle) -> tauri::Result<Submenu<tauri::Wry>> {
         None::<&str>,
     )?)?;
     Ok(menu)
+}
+
+/// The folder an Open Recent item opens, from its id.
+fn recent_folder(id: &str) -> Option<std::path::PathBuf> {
+    id.strip_prefix(OPEN_RECENT)
+        .filter(|path| !path.is_empty())
+        .map(std::path::PathBuf::from)
 }
 
 /// Rebuilds the menu bar, after the recent folders changed. Menus belong to
@@ -284,19 +299,23 @@ pub fn handle_event(app: &AppHandle, event: MenuEvent) {
                 refresh(app);
             }
         }
-        _ if id.starts_with(OPEN_RECENT) => {
-            let folder = std::path::PathBuf::from(&id[OPEN_RECENT.len()..]);
+        _ if let Some(folder) = recent_folder(id) => {
             let replace = windows::frontmost_window(app).map(|w| w.label().to_owned());
             let app = app.clone();
             // Windows are created off the main thread (see commands.rs).
             tauri::async_runtime::spawn(async move {
-                if !folder.is_dir() {
-                    app.state::<Recents>().remove(&folder);
+                if app.state::<Recents>().forget_if_gone(&folder) {
                     refresh(&app);
-                    log::warn!(
-                        "{} is gone; removed from the recent folders",
-                        folder.display()
-                    );
+                    // Say why nothing opened, instead of just dropping the entry.
+                    app.dialog()
+                        .message(format!(
+                            "\u{201c}{}\u{201d} no longer exists, so it was removed from \
+                             Open Recent.",
+                            folder.display()
+                        ))
+                        .title("Folder Not Found")
+                        .kind(MessageDialogKind::Warning)
+                        .show(|_| {});
                     return;
                 }
                 if let Err(err) = windows::open_folder(&app, &folder, replace.as_deref()) {
@@ -318,5 +337,22 @@ pub fn handle_event(app: &AppHandle, event: MenuEvent) {
                 log::error!("cannot forward menu action {id}: {err}");
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn open_recent_ids_carry_the_folder() {
+        let id = format!("{OPEN_RECENT}/Users/me/a b:c");
+        assert_eq!(
+            recent_folder(&id),
+            Some(std::path::PathBuf::from("/Users/me/a b:c"))
+        );
+        assert_eq!(recent_folder(OPEN_RECENT), None);
+        assert_eq!(recent_folder(CLEAR_RECENT), None);
+        assert_eq!(recent_folder("open_folder"), None);
     }
 }

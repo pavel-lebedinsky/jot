@@ -277,7 +277,13 @@ class FileTree {
     });
     this.element.addEventListener("contextmenu", (event) => {
       const path = rowPath(event);
-      if (path === null) return;
+      if (path === null) {
+        // Empty space belongs to the folder itself.
+        if (this.root === null) return;
+        event.preventDefault();
+        handlers.showContextMenu([{ path: this.root, isDir: true }]);
+        return;
+      }
       event.preventDefault();
       if (!this.selection.has(path)) {
         this.selection.select(path);

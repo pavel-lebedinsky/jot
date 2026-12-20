@@ -2,6 +2,7 @@
 // and its files, the filters, and the menus. It serves both the repository
 // log and the history of one file or folder; `ui/logview.ts` draws it.
 
+import { isUnder } from "./core/repopath";
 import { basename, dirname, errorMessage } from "./core/text";
 import {
   branchNameProblem,
@@ -78,8 +79,8 @@ export interface LogDetails {
 export interface LogFilter {
   text: string;
   author: string;
-  /** `HEAD`, `--all`, or a branch name. */
-  branch: string;
+  /** `HEAD` (the current branch), a branch or revision, or `null` for all branches. */
+  branch: string | null;
 }
 
 export interface LogModel {
@@ -89,6 +90,8 @@ export interface LogModel {
   hasMore: boolean;
   loading: boolean;
   error: string | null;
+  /** A short confirmation, such as "Copied", until the next action. */
+  notice: string | null;
   selected: string | null;
   details: LogDetails | null;
   filter: LogFilter;
@@ -101,12 +104,17 @@ export interface LogSession {
   readonly model: LogModel;
   /** Loads the first page; call once before showing. */
   start(): Promise<void>;
-  onChange(listener: () => void): void;
+  /** Calls `listener` after every change; returns the call that stops it. */
+  onChange(listener: () => void): () => void;
   select(hash: string): Promise<void>;
   loadMore(): Promise<void>;
   setFilter(filter: Partial<LogFilter>): Promise<void>;
-  /** Double-click or Enter on a commit: its change to the file, in a file history. */
-  open(hash: string): Promise<void>;
+  /**
+   * Double-click or Enter on a commit: the change to the file a history is
+   * about, or the commit's only file. `false` if there was no one file to
+   * show, so the view can move to the file list instead.
+   */
+  open(hash: string): Promise<boolean>;
   openFile(hash: string, path: string): Promise<void>;
   commitMenu(hash: string): MenuItem[];
   fileMenu(hash: string, path: string): MenuItem[];
@@ -130,7 +138,7 @@ const PAGE = 100;
 export class GitLog implements LogSession {
   readonly model: LogModel;
   private readonly commits: GitCommit[] = [];
-  private readonly listeners: (() => void)[] = [];
+  private readonly listeners = new Set<() => void>();
   private remotes = new Set<string>();
   /** The path of the file or folder, relative to the repository's root. */
   private relative: string | null = null;
@@ -149,6 +157,7 @@ export class GitLog implements LogSession {
       hasMore: false,
       loading: false,
       error: null,
+      notice: null,
       selected: null,
       details: null,
       filter: { text: "", author: "", branch: options.rev ?? "HEAD" },
@@ -156,8 +165,9 @@ export class GitLog implements LogSession {
     };
   }
 
-  onChange(listener: () => void): void {
-    this.listeners.push(listener);
+  onChange(listener: () => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
   }
 
   async start(): Promise<void> {
@@ -204,6 +214,7 @@ export class GitLog implements LogSession {
     const commit = this.commits.find((candidate) => candidate.hash === hash);
     if (!commit) return;
     this.model.selected = hash;
+    this.model.notice = null;
     this.detailsFor = hash;
     this.model.details = {
       hash,
@@ -230,12 +241,22 @@ export class GitLog implements LogSession {
     this.changed();
   }
 
-  async open(hash: string): Promise<void> {
-    if (this.options.scope !== "file") return;
-    await this.select(hash);
-    const focused = this.model.details?.files?.find((file) => file.focused);
+  async open(hash: string): Promise<boolean> {
     const commit = this.find(hash);
-    if (commit && focused) await this.deps.actions.showChange(commit, focused.change);
+    if (!commit) return false;
+    if (this.model.details?.hash !== hash || this.model.details.files === null) {
+      await this.select(hash);
+    }
+    const files = this.model.details?.files ?? [];
+    const file =
+      this.options.scope === "file"
+        ? this.focusedFile()
+        : files.length === 1
+          ? files[0]
+          : undefined;
+    if (!file) return false;
+    await this.deps.actions.showChange(commit, file.change);
+    return true;
   }
 
   async openFile(hash: string, path: string): Promise<void> {
@@ -263,11 +284,14 @@ export class GitLog implements LogSession {
       items.push({ separator: true });
     }
     items.push(
-      { label: "Copy Hash", action: () => void this.copy(commit.hash) },
+      { label: "Copy Hash", action: () => void this.copy(commit.hash, "hash") },
       {
         label: "Copy Message",
         action: () =>
-          void this.copy(commit.body ? `${commit.subject}\n\n${commit.body}` : commit.subject),
+          void this.copy(
+            commit.body ? `${commit.subject}\n\n${commit.body}` : commit.subject,
+            "message",
+          ),
       },
       { separator: true },
       { label: "New Branch from Here…", action: () => void this.newBranch(commit) },
@@ -298,7 +322,7 @@ export class GitLog implements LogSession {
         action: () => void this.deps.actions.showHistory(row.path),
       },
       { separator: true },
-      { label: "Copy Path", action: () => void this.copy(row.path) },
+      { label: "Copy Path", action: () => void this.copy(row.path, "path") },
     ];
   }
 
@@ -323,6 +347,7 @@ export class GitLog implements LogSession {
     this.model.rows = [];
     this.model.hasMore = false;
     this.model.error = null;
+    this.model.notice = null;
     await this.fetchPage(0, this.generation);
   }
 
@@ -332,7 +357,7 @@ export class GitLog implements LogSession {
     if (this.options.path !== null) query.path = this.options.path;
     if (filter.text.trim() !== "") query.text = filter.text.trim();
     if (filter.author.trim() !== "") query.author = filter.author.trim();
-    if (filter.branch === "--all") query.all = true;
+    if (filter.branch === null) query.all = true;
     else if (filter.branch !== "HEAD") query.rev = filter.branch;
     this.model.loading = true;
     this.changed();
@@ -378,7 +403,7 @@ export class GitLog implements LogSession {
         this.options.scope === "file"
           ? change.path === focusPath
           : this.options.scope === "folder" && this.relative !== null
-            ? change.path.startsWith(`${this.relative}/`)
+            ? isUnder(change.path, this.relative)
             : false,
     };
   }
@@ -390,9 +415,11 @@ export class GitLog implements LogSession {
     this.changed();
   }
 
-  private async copy(text: string): Promise<void> {
+  private async copy(text: string, what: string): Promise<void> {
     try {
       await this.deps.clipboard.writeText(text);
+      this.model.notice = `Copied the ${what}`;
+      this.changed();
     } catch (error) {
       void this.deps.dialogs.showError(errorMessage(error));
     }

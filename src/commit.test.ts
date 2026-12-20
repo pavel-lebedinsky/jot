@@ -68,6 +68,71 @@ describe("Commit", () => {
     });
   });
 
+  describe("from the file tree", () => {
+    beforeEach(() => {
+      commit.setStatus(
+        status([
+          file("src/a.ts", ".M"),
+          file("src/deep/b.ts", "M."),
+          file("src/new.ts", "??"),
+          file("top.txt", ".M"),
+        ]),
+      );
+      dialogs.confirm.mockResolvedValue(true);
+    });
+
+    it("rolls back the changes under a folder, leaving untracked files", async () => {
+      await commit.rollbackUnder(["src"]);
+      expect(dialogs.confirm).toHaveBeenCalledWith(
+        "Roll back all changes to 2 files? This cannot be undone.",
+        "Roll Back",
+      );
+      expect(backend.gitRollback).toHaveBeenCalledWith("/p", ["src/a.ts", "src/deep/b.ts"]);
+      expect(app.checkDisk).toHaveBeenCalled();
+    });
+
+    it("rolls back everything from the repository's own folder", async () => {
+      await commit.rollbackUnder([""]);
+      expect(backend.gitRollback).toHaveBeenCalledWith("/p", [
+        "src/a.ts",
+        "src/deep/b.ts",
+        "top.txt",
+      ]);
+    });
+
+    it("explains when there is nothing to roll back", async () => {
+      await commit.rollbackUnder(["docs"]);
+      expect(dialogs.showInfo).toHaveBeenCalledWith("There are no changes to roll back there.");
+      expect(backend.gitRollback).not.toHaveBeenCalled();
+    });
+
+    it("refuses while a tab has unsaved changes to a file", async () => {
+      unsaved.add("/p/src/a.ts");
+      await commit.rollbackUnder(["src"]);
+      expect(dialogs.showInfo).toHaveBeenCalledWith(expect.stringContaining('"a.ts" has unsaved'));
+      expect(backend.gitRollback).not.toHaveBeenCalled();
+    });
+
+    it("adds files to Git and refreshes, reporting a failure", async () => {
+      await commit.add(["src/new.ts"]);
+      expect(backend.gitStage).toHaveBeenCalledWith("/p", ["src/new.ts"]);
+      expect(refresh).toHaveBeenCalledTimes(1);
+
+      backend.gitStage.mockRejectedValue(new Error("index.lock exists"));
+      await commit.add(["src/new.ts"]);
+      expect(dialogs.showError).toHaveBeenCalledWith("index.lock exists");
+      expect(refresh).toHaveBeenCalledTimes(2);
+    });
+
+    it("does nothing outside a repository", async () => {
+      commit.setStatus(null);
+      await commit.add(["a"]);
+      await commit.rollbackUnder(["a"]);
+      expect(backend.gitStage).not.toHaveBeenCalled();
+      expect(backend.gitRollback).not.toHaveBeenCalled();
+    });
+  });
+
   describe("the list", () => {
     it("is unavailable outside a repository", () => {
       commit.setStatus(null);

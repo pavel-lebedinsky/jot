@@ -35,7 +35,7 @@ export interface WorkspaceDeps {
   app: App;
   backend: Pick<
     Backend,
-    "listFiles" | "searchFiles" | "isDirectory" | "openFolder" | "closeFolder"
+    "listFiles" | "searchFiles" | "isDirectory" | "openFolder" | "closeFolder" | "createFile"
   >;
   dialogs: Pick<Dialogs, "pickFolder" | "showError">;
   sidebar: SidebarPort;
@@ -80,6 +80,25 @@ export class Workspace {
     } catch (error) {
       void this.deps.dialogs.showError(errorMessage(error));
     }
+  }
+
+  /** Asks for a name, creates that empty file in `dir`, and opens it. */
+  async newFile(dir: string): Promise<void> {
+    const name = (await this.deps.picker.ask({ placeholder: "New file name" }))?.trim();
+    if (!name) return;
+    if (/[\\/]/.test(name) || name === "." || name === "..") {
+      await this.deps.dialogs.showError("A file name cannot contain slashes.");
+      return;
+    }
+    const path = joinPath(dir, name);
+    try {
+      await this.deps.backend.createFile(path);
+    } catch (error) {
+      await this.deps.dialogs.showError(errorMessage(error));
+      return;
+    }
+    this.deps.sidebar.refresh();
+    await this.deps.app.openPath(path);
   }
 
   /** Puts the folder away with its tabs; an empty window takes this one's place. */

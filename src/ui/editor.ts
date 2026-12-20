@@ -275,6 +275,12 @@ export class EditorHost implements EditorPort, SettingsTarget {
     if (this.activeId === id) this.activeId = null;
   }
 
+  getTextStart(id: string, length: number): string {
+    const { lineEnding } = this.doc(id);
+    const { doc } = this.stateOf(id);
+    return doc.sliceString(0, Math.min(length, doc.length), lineEnding);
+  }
+
   getText(id: string): string {
     const { lineEnding } = this.doc(id);
     const { doc } = this.stateOf(id);

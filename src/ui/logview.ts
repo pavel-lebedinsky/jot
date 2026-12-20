@@ -1,7 +1,9 @@
 // The Git log: a table of commits on top; below it the selected commit's
 // files (left) and full message (right). The same view shows a file's or
 // folder's history, with that file marked in each commit's file list.
-// ↑/↓ move through the commits, Enter or double-click opens a change, Esc
+// ↑/↓ move through the commits; Enter or double-click opens the change (or,
+// for a commit with several files, moves to its file list, where ↑/↓ and
+// Enter work the same and ← goes back). Esc clears a search field, otherwise
 // closes. Right-click for the menus.
 
 import type { LogFileRow, LogModel, LogRow, LogSession } from "../gitlog";
@@ -12,6 +14,8 @@ import { fileIconElement } from "./icons";
 /** How close to the bottom of the list (in pixels) before the next page loads. */
 const LOAD_MORE_DISTANCE = 240;
 const FILTER_DELAY_MS = 300;
+/** The branch selector's value for "All branches" (no branch is called that: refs cannot hold a NUL). */
+const ALL_BRANCHES = "\0all";
 
 export function showLog(
   host: HTMLElement,
@@ -38,7 +42,11 @@ export function showLog(
     const list = element("div", "log-list");
     list.tabIndex = 0;
     list.setAttribute("role", "listbox");
+    list.setAttribute("aria-label", "Commits");
     const files = element("div", "log-files");
+    files.tabIndex = 0;
+    files.setAttribute("role", "listbox");
+    files.setAttribute("aria-label", "Files changed by the commit");
     const message = element("div", "log-message");
     const details = element("div", "log-details");
     details.append(files, message);
@@ -48,7 +56,8 @@ export function showLog(
 
     // ---- rendering
     let renderedRows: string[] = [];
-    let renderedBranches = "";
+    /** The branch list the selector shows; `null` until it is first filled. */
+    let renderedBranches: string | null = null;
 
     function render(): void {
       renderToolbar(model);
@@ -62,23 +71,27 @@ export function showLog(
         renderedBranches = key;
         branch.replaceChildren(
           option("HEAD", "Current branch"),
-          option("--all", "All branches"),
+          option(ALL_BRANCHES, "All branches"),
           ...current.branches.map((name) => option(name, name)),
         );
       }
-      if (branch.value !== current.filter.branch) {
-        if (![...branch.options].some((entry) => entry.value === current.filter.branch)) {
-          branch.append(option(current.filter.branch, current.filter.branch));
+      const wanted = current.filter.branch ?? ALL_BRANCHES;
+      if (branch.value !== wanted) {
+        if (![...branch.options].some((entry) => entry.value === wanted)) {
+          branch.append(option(wanted, wanted));
         }
-        branch.value = current.filter.branch;
+        branch.value = wanted;
       }
       status.textContent = current.loading
         ? "Loading…"
         : current.error !== null
           ? current.error
-          : `${current.rows.length}${current.hasMore ? "+" : ""} commits`;
+          : (current.notice ?? `${current.rows.length}${current.hasMore ? "+" : ""} commits`);
       status.classList.toggle("log-error", current.error !== null);
     }
+
+    /** The row last scrolled into view: only a new selection scrolls, not loading more. */
+    let scrolledTo: string | null = null;
 
     function renderList(current: LogModel): void {
       const hashes = current.rows.map((row) => row.hash);
@@ -101,7 +114,10 @@ export function showLog(
         const selected = element_.dataset.hash === current.selected;
         element_.classList.toggle("selected", selected);
         element_.setAttribute("aria-selected", String(selected));
-        if (selected) element_.scrollIntoView({ block: "nearest" });
+        if (selected && scrolledTo !== current.selected) {
+          scrolledTo = current.selected;
+          element_.scrollIntoView({ block: "nearest" });
+        }
       }
     }
 
@@ -168,11 +184,38 @@ export function showLog(
       const header = element("div", "log-files-header");
       header.textContent = `${info.files.length} file${info.files.length === 1 ? "" : "s"} changed`;
       files.replaceChildren(header, ...info.files.map((file) => fileElement(file)));
+      activeFile = null;
+    }
+
+    /** The file row picked with the keyboard in the file list. */
+    let activeFile: string | null = null;
+    function setActiveFile(path: string | null): void {
+      activeFile = path;
+      for (const row of files.querySelectorAll<HTMLElement>(".log-file")) {
+        const active = row.dataset.path === path;
+        row.classList.toggle("active", active);
+        row.setAttribute("aria-selected", String(active));
+        if (active) row.scrollIntoView({ block: "nearest" });
+      }
+    }
+    function filePaths(): string[] {
+      return (model.details?.files ?? []).map((file) => file.path);
+    }
+    /** Moves the keyboard into the file list, on its first file. */
+    function enterFiles(): void {
+      const first = filePaths()[0];
+      if (first === undefined) return;
+      files.focus();
+      setActiveFile(activeFile ?? first);
+    }
+    async function openCommit(hash: string): Promise<void> {
+      if (!(await session.open(hash))) enterFiles();
     }
 
     function fileElement(file: LogFileRow): HTMLElement {
       const row = element("div", `log-file log-file-${file.change.status}`);
       row.dataset.path = file.path;
+      row.setAttribute("role", "option");
       row.classList.toggle("focused", file.focused);
       row.title =
         file.change.oldPath === null ? file.path : `${file.change.oldPath} → ${file.path}`;
@@ -198,7 +241,7 @@ export function showLog(
     });
     list.addEventListener("dblclick", (event) => {
       const hash = hashOf(event);
-      if (hash !== null) void session.open(hash);
+      if (hash !== null) void openCommit(hash);
     });
     list.addEventListener("contextmenu", (event) => {
       const hash = hashOf(event);
@@ -240,7 +283,11 @@ export function showLog(
       else if (event.key === "Home") next = 0;
       else if (event.key === "End") next = hashes.length - 1;
       else if (event.key === "Enter" && model.selected !== null) {
-        void session.open(model.selected);
+        void openCommit(model.selected);
+        event.preventDefault();
+        return;
+      } else if (event.key === "ArrowRight") {
+        enterFiles();
         event.preventDefault();
         return;
       } else return;
@@ -248,6 +295,31 @@ export function showLog(
       const hash = hashes[next];
       if (hash !== undefined) void session.select(hash);
       if (next >= hashes.length - 3) void session.loadMore();
+    });
+
+    files.addEventListener("keydown", (event) => {
+      const paths = filePaths();
+      const at = activeFile === null ? -1 : paths.indexOf(activeFile);
+      let next: number;
+      if (event.key === "ArrowDown") next = Math.min(at + 1, paths.length - 1);
+      else if (event.key === "ArrowUp") next = Math.max(at - 1, 0);
+      else if (event.key === "Home") next = 0;
+      else if (event.key === "End") next = paths.length - 1;
+      else if (event.key === "Enter" && activeFile !== null && model.selected !== null) {
+        void session.openFile(model.selected, activeFile);
+        event.preventDefault();
+        return;
+      } else if (event.key === "ArrowLeft") {
+        list.focus();
+        event.preventDefault();
+        return;
+      } else return;
+      event.preventDefault();
+      setActiveFile(paths[next] ?? null);
+    });
+    files.addEventListener("click", (event) => {
+      const path = pathOf(event);
+      if (path !== null) setActiveFile(path);
     });
 
     let timer: ReturnType<typeof setTimeout> | null = null;
@@ -260,7 +332,18 @@ export function showLog(
     };
     text.addEventListener("input", filterChanged);
     author.addEventListener("input", filterChanged);
-    branch.addEventListener("change", () => void session.setFilter({ branch: branch.value }));
+    // Esc in a search field that has text clears it, and only that.
+    for (const field of [text, author]) {
+      field.addEventListener("keydown", (event) => {
+        if (event.key !== "Escape" || field.value === "") return;
+        event.preventDefault();
+        field.value = "";
+        filterChanged();
+      });
+    }
+    branch.addEventListener("change", () => {
+      void session.setFilter({ branch: branch.value === ALL_BRANCHES ? null : branch.value });
+    });
 
     host.addEventListener("keydown", onEscape);
     function onEscape(event: KeyboardEvent): void {
@@ -273,10 +356,11 @@ export function showLog(
     function finish(): void {
       if (timer !== null) clearTimeout(timer);
       host.removeEventListener("keydown", onEscape);
+      stopListening();
       resolve();
     }
 
-    session.onChange(render);
+    const stopListening = session.onChange(render);
     render();
     list.focus();
   });

@@ -2,6 +2,7 @@
 // which to commit. Choices survive status refreshes; new changes to files
 // Git already tracks start out included, untracked files do not.
 
+import { isUnder } from "./repopath";
 import { basename } from "./text";
 import { fileState, type GitState } from "./gitstatus";
 import type { GitChangedFile } from "./types";
@@ -106,7 +107,7 @@ export class ChangeList {
       if (row.group === "conflicts") continue;
       this.set(
         row,
-        prefixes.some((prefix) => row.path === prefix || row.path.startsWith(`${prefix}/`)),
+        prefixes.some((prefix) => isUnder(row.path, prefix)),
       );
     }
   }
@@ -114,9 +115,7 @@ export class ChangeList {
   /** The changed (not untracked, not conflicted) files at or under `prefixes`. */
   changesUnder(prefixes: readonly string[]): ChangeRow[] {
     return this.rows.filter(
-      (row) =>
-        row.group === "changes" &&
-        prefixes.some((prefix) => row.path === prefix || row.path.startsWith(`${prefix}/`)),
+      (row) => row.group === "changes" && prefixes.some((prefix) => isUnder(row.path, prefix)),
     );
   }
 

@@ -5,6 +5,7 @@
 
 import {
   EditorSelection,
+  type EditorState,
   type Extension,
   RangeSet,
   RangeSetBuilder,
@@ -95,7 +96,7 @@ const popupField = StateField.define<Popup | null>({
 });
 
 class ChangeMarker extends GutterMarker {
-  constructor(private readonly kind: ChangeKind | "deleted-end") {
+  constructor(readonly kind: ChangeKind | "deleted-end") {
     super();
     this.elementClass = `cm-change cm-change-${kind}`;
   }
@@ -164,6 +165,28 @@ const recompute = ViewPlugin.fromClass(
   },
 );
 
+/**
+ * The change whose marker is on line `lineNumber` (1-based), or `null`: what a
+ * click on the gutter there opens.
+ */
+export function changeAt(view: EditorView, lineNumber: number): Region | null {
+  const base = view.state.field(baseField, false);
+  return base ? regionAt(view, base, lineNumber - 1) : null;
+}
+
+/** Puts back the committed lines of `region`, as the popup's Rollback does; undoable. */
+export function rollbackChange(view: EditorView, region: Region): void {
+  const base = view.state.field(baseField, false);
+  if (!base) return;
+  const edit = rollbackEdit(base.lines, region, view.state.doc.toString());
+  view.dispatch({
+    changes: edit,
+    selection: EditorSelection.cursor(edit.from),
+    effects: closePopup.of(null),
+    userEvent: "input.revert",
+  });
+}
+
 /** The region whose marker is on `lineIndex` (0-based) of the current text. */
 function regionAt(view: EditorView, base: Base, lineIndex: number): Region | null {
   const lineCount = view.state.doc.lines;
@@ -199,13 +222,7 @@ function popupDom(
   header.append(
     title,
     popupButton("Rollback", "Put the old lines back", () => {
-      const edit = rollbackEdit(base.lines, popup.region, view.state.doc.toString());
-      view.dispatch({
-        changes: edit,
-        selection: EditorSelection.cursor(edit.from),
-        effects: closePopup.of(null),
-        userEvent: "input.revert",
-      });
+      rollbackChange(view, popup.region);
       view.focus();
     }),
     popupButton("Show Diff", "Compare with the last commit", () => {
@@ -235,6 +252,19 @@ function popupButton(text: string, title: string, onClick: () => void): HTMLButt
   button.addEventListener("mousedown", (event) => event.preventDefault());
   button.addEventListener("click", onClick);
   return button;
+}
+
+/** The markers shown, as `[line, kind]` (1-based lines), for tests. */
+export function changeMarkerLines(state: EditorState): [number, string][] {
+  const lines: [number, string][] = [];
+  const cursor = (state.field(markersField, false) ?? RangeSet.empty).iter();
+  while (cursor.value !== null) {
+    if (cursor.value instanceof ChangeMarker) {
+      lines.push([state.doc.lineAt(cursor.from).number, cursor.value.kind]);
+    }
+    cursor.next();
+  }
+  return lines;
 }
 
 /** Moves the cursor to the next (or previous) change, wrapping around. */

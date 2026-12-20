@@ -34,6 +34,7 @@ export const tauriBackend: Backend = {
   readFile: (path) => invoke<FileContents>("read_file", { path }),
   writeFile: (path, contents) =>
     invoke<{ modified: number | null }>("write_file", { path, contents }),
+  createFile: (path) => invoke("create_file", { path }),
   statFiles: (paths) => invoke<(number | null)[]>("stat_files", { paths }),
   isDirectory: (path) => invoke<boolean>("is_directory", { path }),
   listDir: (path) => invoke<DirEntry[]>("list_dir", { path }),
@@ -70,7 +71,7 @@ export const tauriBackend: Backend = {
   gitPull: (folder) => invoke<string>("git_pull", { folder }),
   gitPush: (folder) => invoke<string>("git_push", { folder }),
   gitOutgoing: (folder) => invoke<string[]>("git_outgoing", { folder }),
-  gitCancel: () => invoke("git_cancel"),
+  gitCancel: (folder) => invoke("git_cancel", { folder }),
   gitLog: (folder, query: LogQuery) => invoke<GitCommit[]>("git_log", { folder, query }),
   gitCommitChanges: (folder, hash) => invoke<FileChange[]>("git_commit_changes", { folder, hash }),
   gitDiffNames: (folder, from, to) => invoke<FileChange[]>("git_diff_names", { folder, from, to }),

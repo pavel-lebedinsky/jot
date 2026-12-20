@@ -19,6 +19,8 @@ const SHOWN_COMMITS = 8;
 
 export class Remote {
   private running: string | null = null;
+  /** The repository the running operation works in: what Cancel stops. */
+  private runningIn: string | null = null;
 
   constructor(private readonly deps: RemoteDeps) {}
 
@@ -78,7 +80,7 @@ export class Remote {
 
   /** Stops the running fetch, pull or push. */
   async cancel(): Promise<void> {
-    if (this.running !== null) await this.deps.backend.gitCancel();
+    if (this.runningIn !== null) await this.deps.backend.gitCancel(this.runningIn);
   }
 
   /**
@@ -101,6 +103,7 @@ export class Remote {
       return { kind: "skipped" };
     }
     this.running = progress;
+    this.runningIn = status.root;
     this.deps.view.setProgress(progress);
     let failure: string | null = null;
     try {
@@ -109,6 +112,7 @@ export class Remote {
       failure = errorMessage(error);
     } finally {
       this.running = null;
+      this.runningIn = null;
       this.deps.view.setProgress(null);
     }
     await this.deps.refresh();

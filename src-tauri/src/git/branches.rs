@@ -4,8 +4,8 @@ use std::path::Path;
 
 use serde::Serialize;
 
-use super::runner::{self, run, run_network};
-use crate::error::Result;
+use super::runner::{self, Git, Limit, run};
+use crate::error::{AppError, Result};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -81,37 +81,55 @@ fn parse_branches(output: &str) -> Vec<BranchInfo> {
 /// Uncommitted changes come along, unless they would be overwritten, in
 /// which case Git's refusal is the error.
 pub fn checkout(folder: &Path, name: &str, remote: bool) -> Result<()> {
-    if remote {
-        run(folder, &["switch", "--track", name]).map(drop)
-    } else {
-        run(folder, &["switch", name]).map(drop)
-    }
+    let git = Git::new(folder).arg("switch");
+    let git = if remote { git.arg("--track") } else { git };
+    git.operands([name]).limit(Limit::Long).bytes().map(drop)
 }
 
 /// Creates a branch at `start` (the current commit by default) and switches to it.
 pub fn create(folder: &Path, name: &str, start: Option<&str>) -> Result<()> {
-    let mut args = vec!["switch", "-c", name];
-    args.extend(start);
-    run(folder, &args).map(drop)
+    // `-c` takes the name as its value, so it cannot be an option.
+    Git::new(folder)
+        .args(["switch", "-c", name])
+        .operands(start)
+        .limit(Limit::Long)
+        .bytes()
+        .map(drop)
 }
 
 pub fn rename(folder: &Path, from: &str, to: &str) -> Result<()> {
-    run(folder, &["branch", "-m", from, to]).map(drop)
+    Git::new(folder)
+        .args(["branch", "-m"])
+        .operands([from, to])
+        .bytes()
+        .map(drop)
 }
 
 /// Deletes a local branch; unless `force`, only if it is merged.
 pub fn delete(folder: &Path, name: &str, force: bool) -> Result<()> {
-    run(folder, &["branch", if force { "-D" } else { "-d" }, name]).map(drop)
+    Git::new(folder)
+        .args(["branch", if force { "-D" } else { "-d" }])
+        .operands([name])
+        .bytes()
+        .map(drop)
 }
 
 /// Merges `name` into the current branch. With conflicts, Git exits with an
 /// error and the merge stays in progress for the commit panel to finish.
 pub fn merge(folder: &Path, name: &str) -> Result<String> {
-    run(folder, &["merge", "--no-edit", name])
+    Git::new(folder)
+        .args(["merge", "--no-edit"])
+        .operands([name])
+        .limit(Limit::Long)
+        .lossy()
 }
 
 pub fn rebase(folder: &Path, onto: &str) -> Result<String> {
-    run(folder, &["rebase", onto])
+    Git::new(folder)
+        .arg("rebase")
+        .operands([onto])
+        .limit(Limit::Long)
+        .lossy()
 }
 
 /// Which operation is in progress, as `merge`, `rebase` or `None`.
@@ -131,19 +149,26 @@ pub fn operation(folder: &Path) -> Result<Option<&'static str>> {
 
 /// Gives up the merge or rebase in progress.
 pub fn abort(folder: &Path) -> Result<()> {
-    match operation(folder)? {
-        Some("rebase") => run(folder, &["rebase", "--abort"]).map(drop),
-        Some(_) => run(folder, &["merge", "--abort"]).map(drop),
-        None => Ok(()),
-    }
+    let command = match operation(folder)? {
+        Some("rebase") => "rebase",
+        Some(_) => "merge",
+        None => return Ok(()),
+    };
+    Git::new(folder)
+        .args([command, "--abort"])
+        .limit(Limit::Long)
+        .bytes()
+        .map(drop)
 }
 
 pub fn stash_push(folder: &Path, message: &str, include_untracked: bool) -> Result<String> {
-    let mut args = vec!["stash", "push", "-m", message];
-    if include_untracked {
-        args.push("--include-untracked");
-    }
-    run(folder, &args)
+    let git = Git::new(folder).args(["stash", "push", "-m", message]);
+    let git = if include_untracked {
+        git.arg("--include-untracked")
+    } else {
+        git
+    };
+    git.limit(Limit::Long).lossy()
 }
 
 pub fn stash_list(folder: &Path) -> Result<Vec<StashEntry>> {
@@ -163,37 +188,69 @@ pub fn stash_list(folder: &Path) -> Result<Vec<StashEntry>> {
 
 /// Applies a stash, and with `pop` drops it afterwards.
 pub fn stash_apply(folder: &Path, index: usize, pop: bool) -> Result<String> {
-    let reference = format!("stash@{{{index}}}");
-    run(
-        folder,
-        &["stash", if pop { "pop" } else { "apply" }, &reference],
-    )
+    Git::new(folder)
+        .args(["stash", if pop { "pop" } else { "apply" }])
+        .arg(format!("stash@{{{index}}}"))
+        .limit(Limit::Long)
+        .lossy()
 }
 
 pub fn fetch(folder: &Path) -> Result<String> {
-    run_network(folder, &["fetch", "--all", "--prune"])
+    network(folder, &["fetch", "--all", "--prune"])
 }
 
 /// Pulls with the user's own `pull.rebase` setting; without one, Git's
 /// default (a merge, or an error that asks to choose) applies.
 pub fn pull(folder: &Path) -> Result<String> {
-    run_network(folder, &["pull", "--no-edit"])
+    network(folder, &["pull", "--no-edit"])
 }
 
 /// Pushes the current branch, setting its upstream first if it has none.
 pub fn push(folder: &Path) -> Result<String> {
-    let has_upstream = run(folder, &["rev-parse", "--abbrev-ref", "@{u}"]).is_ok();
-    if has_upstream {
-        run_network(folder, &["push"])
-    } else {
-        run_network(folder, &["push", "--set-upstream", "origin", "HEAD"])
+    if has_upstream(folder) {
+        return network(folder, &["push"]);
     }
+    let remote = push_remote(folder)?;
+    network(folder, &["push", "--set-upstream", &remote, "HEAD"])
+}
+
+/// Where a branch without an upstream goes: `remote.pushDefault` if set,
+/// otherwise `origin`, otherwise the only remote there is.
+fn push_remote(folder: &Path) -> Result<String> {
+    if let Ok(configured) = run(folder, &["config", "--get", "remote.pushDefault"]) {
+        return Ok(configured.trim().to_owned());
+    }
+    let remotes = run(folder, &["remote"])?;
+    choose_remote(&remotes.lines().collect::<Vec<_>>())
+}
+
+fn choose_remote(remotes: &[&str]) -> Result<String> {
+    match remotes {
+        [] => Err(AppError::Unavailable(
+            "this repository has no remote to push to".into(),
+        )),
+        [only] => Ok((*only).to_owned()),
+        _ if remotes.contains(&"origin") => Ok("origin".to_owned()),
+        _ => Err(AppError::Unavailable(format!(
+            "choose where to push: the repository has several remotes ({}) and none is \
+             set as remote.pushDefault",
+            remotes.join(", ")
+        ))),
+    }
+}
+
+fn has_upstream(folder: &Path) -> bool {
+    run(folder, &["rev-parse", "--abbrev-ref", "@{u}"]).is_ok()
+}
+
+fn network(folder: &Path, args: &[&str]) -> Result<String> {
+    Git::new(folder).args(args).limit(Limit::Network).lossy()
 }
 
 /// Subjects of the commits a push would send; all of them if the branch has
 /// no upstream yet.
 pub fn outgoing(folder: &Path) -> Result<Vec<String>> {
-    let range = if run(folder, &["rev-parse", "--abbrev-ref", "@{u}"]).is_ok() {
+    let range = if has_upstream(folder) {
         "@{u}..HEAD"
     } else {
         "HEAD"
@@ -202,9 +259,9 @@ pub fn outgoing(folder: &Path) -> Result<Vec<String>> {
     Ok(output.lines().map(str::to_owned).collect())
 }
 
-/// Stops the fetch, pull or push that is running.
-pub fn cancel() {
-    runner::cancel_network();
+/// Stops the fetch, pull or push running in `folder`.
+pub fn cancel(folder: &Path) {
+    runner::cancel(folder);
 }
 
 #[cfg(test)]
@@ -464,5 +521,38 @@ mod tests {
         assert_eq!(names(&branches), vec!["main", "origin/main"]);
         assert!(branches[0].current && !branches[0].remote);
         assert!(branches[1].remote);
+    }
+
+    #[test]
+    fn pushes_a_new_branch_to_the_only_remote_whatever_its_name() {
+        let (dir, _origin) = with_remote();
+        let root = dir.path();
+        run(root, &["remote", "rename", "origin", "upstream"]).unwrap();
+        push(root).unwrap();
+        let branches = list(root).unwrap();
+        assert!(
+            branches
+                .iter()
+                .any(|b| b.name == "main" && b.upstream.as_deref() == Some("upstream/main"))
+        );
+    }
+
+    #[test]
+    fn chooses_where_a_new_branch_is_pushed() {
+        assert_eq!(choose_remote(&["fork"]).unwrap(), "fork");
+        assert_eq!(choose_remote(&["fork", "origin"]).unwrap(), "origin");
+        let several = choose_remote(&["a", "b"]).unwrap_err().to_string();
+        assert!(several.contains("a, b"), "{several}");
+        assert!(choose_remote(&[]).is_err());
+    }
+
+    #[test]
+    fn a_branch_name_that_looks_like_an_option_is_only_a_name() {
+        let dir = repo();
+        fs::write(dir.path().join("a.txt"), "1\n").unwrap();
+        commit_all(dir.path(), "first");
+        let error = checkout(dir.path(), "--orphan=x", false).unwrap_err();
+        assert!(error.to_string().contains("--orphan=x"), "{error}");
+        assert!(list(dir.path()).unwrap().iter().all(|b| b.name != "x"));
     }
 }

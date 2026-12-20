@@ -48,7 +48,12 @@ window closes:
 - **File → Open Recent** lists the last 10 folders you opened, newest first, each once, under
   its folder name (with its location added when two share a name). Picking one behaves like
   Open Folder. **Clear Recent Folders** empties the list. Folders that no longer exist are
-  left out, and removed when picked.
+  left out; picking one that has gone since removes it and says so.
+- **New File…** is the first entry of the file tree's context menu (also on empty space in the
+  tree). It asks for a name, creates the empty file inside the folder (beside the file if you
+  right-clicked one) and opens it. It never replaces an existing file.
+- **Unsaved tabs** are titled after the first line of their text that is not blank, cut to 20
+  characters with `...` when longer; with no text they are "Untitled".
 - **Close Folder** puts the folder away with its tabs and leaves an empty window.
 - A folder window with no files open shows nothing but a few hints (Go to File, Open File,
   New Tab); closing its last tab leaves it that way instead of opening an empty Untitled
@@ -232,7 +237,9 @@ In a folder inside a Git repository, Jot shows Git state (it needs `git` 2.25 or
   Filter by message text, author, or branch (current, all, or any). Double-click a file for its
   diff against the commit's first parent (merge commits too). Right-click a commit for Copy
   Hash, Copy Message and New Branch from Here…; right-click a file for Show Diff, Compare with
-  Local, Open Local File, Show History for File and Copy Path. ↑/↓/Page keys move, Esc closes.
+  Local, Open Local File, Show History for File and Copy Path. ↑/↓/Page keys move; Enter (or
+  →) opens a commit's only file, or moves to its file list, where ↑/↓ and Enter work the same
+  and ← goes back. Esc clears a search field, otherwise closes.
 - **File and folder history** (_Show History_ in the editor's and the file tree's right-click
   menus, or _Git → Show File History…_): the same view limited to one file, following renames,
   or to a folder. The file is in bold in each commit's file list; double-click a commit, or
@@ -357,6 +364,7 @@ src/                     Frontend (TypeScript)
   preferences.ts         Loading, applying and updating settings.json
   commands.ts            Every command id and title (shared with the native menu)
   git.ts                 Git state for the window's folder: refreshes, tree colors, branch
+  gitcontext.ts          The latest status and absolute ↔ repository-relative paths, for menus
   changes.ts             Which committed text each open tab's change markers compare with
   commit.ts              The commit panel: file list, message, commit, rollback, conflicts
   branches.ts            The branch popup and its actions; stash and unstash
@@ -373,6 +381,7 @@ src/                     Frontend (TypeScript)
     linediff.ts          Line diff (Myers), also for ignoring whitespace and aligning panes
     dircompare.ts        Describing folder comparison results
     gitstatus.ts         Git status codes to tree states, folding to folders, branch label
+    repopath.ts          Absolute paths ↔ Git's repository-relative ones (Windows too)
     changes.ts           Changed line regions against a base text, and rolling one back
     treeselection.ts     Finder-style multiple selection in the file tree
     fileicons.ts         File tree icon for each kind of file
@@ -400,8 +409,9 @@ src-tauri/src/           Backend (Rust)
   launch.rs              Files handed to the app before the UI is ready
   cli.rs                 The `jot` command line (open, diff, merge)
   ipc.rs                 Socket between the command line and the running app
-  git/                   The `git` command: runner (lookup, timeouts, cancelling, safe
-                         environment), status parsing, commit and rollback, branches and
+  git/                   The `git` command: runner (one `Git` builder for every call: time
+                         limits, per-repository cancel, user values after
+                         `--end-of-options`, no console window on Windows), status parsing, commit and rollback, branches and
                          remotes, log and blame
   dircompare.rs          Comparing two or three folders: which files differ or are missing
   lifecycle.rs           Close and quit handshakes: windows save before they go away

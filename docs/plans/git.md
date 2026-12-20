@@ -414,7 +414,7 @@ What shipped differs from the plan above in these ways:
 - **Revision tabs**: not done. "Open This Version" is replaced by Compare with Current, which
   shows the old text read-only beside the live file.
 - **Fetch/Pull/Push progress**: a status-bar text with click-to-cancel, not Git's progress
-  lines. Cancelling is global to the app, not per window.
+  lines. Cancel stops the operation of that window's repository only.
 - **Git menu**: always present, not only in repositories (the native menu is not per window).
 - **Blame**: refreshed 600 ms after typing stops by running `git blame --contents -` again;
   there is no size cut-off yet.

@@ -45,6 +45,16 @@ impl Recents {
         })
     }
 
+    /// Forgets `folder` if it no longer exists (moved, renamed, deleted, or
+    /// on a drive that is not attached). Returns whether it was gone.
+    pub fn forget_if_gone(&self, folder: &Path) -> bool {
+        if folder.is_dir() {
+            return false;
+        }
+        self.remove(folder);
+        true
+    }
+
     pub fn clear(&self) -> bool {
         self.update(|list| {
             let had = !list.is_empty();
@@ -115,6 +125,12 @@ pub fn labels(folders: &[PathBuf], home: Option<&Path>) -> Vec<String> {
         .collect()
 }
 
+/// A label as menus need it: `&` marks a keyboard shortcut on Windows and
+/// Linux (and is dropped on macOS), so a real one is written twice.
+pub fn menu_text(label: &str) -> String {
+    label.replace('&', "&&")
+}
+
 /// `path` with the home folder written as `~`.
 fn tilde(path: &Path, home: Option<&Path>) -> String {
     match home.and_then(|home| path.strip_prefix(home).ok()) {
@@ -170,6 +186,12 @@ mod tests {
     }
 
     #[test]
+    fn ampersands_in_names_stay_visible_in_menus() {
+        assert_eq!(menu_text("R&D — ~/a&b"), "R&&D — ~/a&&b");
+        assert_eq!(menu_text("plain"), "plain");
+    }
+
+    #[test]
     fn writes_paths_outside_home_in_full() {
         let folders = paths(&["/srv/a/app", "/mnt/b/app"]);
         assert_eq!(
@@ -194,6 +216,25 @@ mod tests {
         // Still remembered until it is opened and found missing.
         assert!(reloaded.remove(&gone_path));
         assert!(!reloaded.remove(&gone_path));
+    }
+
+    #[test]
+    fn forgets_a_picked_folder_only_if_it_is_gone() {
+        let data = tempfile::tempdir().unwrap();
+        let kept = tempfile::tempdir().unwrap();
+        let gone = tempfile::tempdir().unwrap();
+        let gone_path = gone.path().to_path_buf();
+        let recents = Recents::load(data.path());
+        recents.add(&gone_path);
+        recents.add(kept.path());
+
+        assert!(!recents.forget_if_gone(kept.path()));
+        drop(gone);
+        assert!(recents.forget_if_gone(&gone_path));
+        // Gone for good, also after a relaunch, and the other one is kept.
+        let reloaded = Recents::load(data.path());
+        assert!(!reloaded.remove(&gone_path));
+        assert_eq!(reloaded.list(), vec![kept.path().to_path_buf()]);
     }
 
     #[test]

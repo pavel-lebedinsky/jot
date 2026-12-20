@@ -3,15 +3,16 @@
 //! Paths come from `status` (relative to the repository's top folder), are
 //! always passed as literal pathspecs, and commands run from the top folder.
 
-use std::{io::Write, path::Path, time::Duration};
+use std::{
+    collections::HashSet,
+    io::Write,
+    path::{Path, PathBuf},
+};
 
 use serde::Deserialize;
 
-use super::runner::{self, DEFAULT_TIMEOUT, run};
+use super::runner::{Git, Limit, run};
 use crate::error::{AppError, Result};
-
-/// Commit hooks may run linters and tests, so they get longer than status reads.
-const COMMIT_TIMEOUT: Duration = Duration::from_secs(300);
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -38,16 +39,18 @@ pub fn commit(folder: &Path, request: &CommitRequest) -> Result<String> {
     // Stage what the selection has changed in the working tree: new files,
     // edits and deletions. A path nothing knows about (the old name of a
     // staged rename) needs no staging.
-    let known: Vec<String> = request
+    let indexed = in_index(&top, &request.paths)?;
+    let known: Vec<&String> = request
         .paths
         .iter()
-        .filter(|path| top.join(path).exists() || in_index(&top, path))
-        .cloned()
+        .filter(|path| indexed.contains(*path) || top.join(path).exists())
         .collect();
     if !known.is_empty() {
-        let mut args = vec!["add".to_owned(), "-A".to_owned(), "--".to_owned()];
-        args.extend(literal(&known));
-        run_owned(&top, &args, DEFAULT_TIMEOUT)?;
+        Git::new(&top)
+            .args(["add", "-A"])
+            .paths(known)
+            .limit(Limit::Long)
+            .bytes()?;
     }
 
     let mut message = tempfile::NamedTempFile::new()
@@ -57,21 +60,16 @@ pub fn commit(folder: &Path, request: &CommitRequest) -> Result<String> {
         .and_then(|()| message.flush())
         .map_err(|err| AppError::Unavailable(format!("cannot write the message: {err}")))?;
 
-    let mut args = vec![
-        "commit".to_owned(),
-        "-F".to_owned(),
-        message.path().to_string_lossy().into_owned(),
-    ];
+    let mut git = Git::new(&top).arg("commit").arg("-F").arg(message.path());
     if request.amend {
-        args.push("--amend".into());
+        git = git.arg("--amend");
     }
     // A merge commit must take the whole index; `--only` is refused then.
     if !merging && !request.paths.is_empty() {
-        args.push("--only".into());
-        args.push("--".into());
-        args.extend(literal(&request.paths));
+        git = git.arg("--only").paths(&request.paths);
     }
-    let output = run_owned(&top, &args, COMMIT_TIMEOUT)?;
+    // Hooks may run linters and tests.
+    let output = git.limit(Limit::Long).lossy()?;
     Ok(output.lines().next().unwrap_or_default().to_owned())
 }
 
@@ -79,9 +77,12 @@ pub fn commit(folder: &Path, request: &CommitRequest) -> Result<String> {
 /// conflict as resolved).
 pub fn stage(folder: &Path, paths: &[String]) -> Result<()> {
     let top = toplevel(folder)?;
-    let mut args = vec!["add".to_owned(), "-A".to_owned(), "--".to_owned()];
-    args.extend(literal(paths));
-    run_owned(&top, &args, DEFAULT_TIMEOUT).map(drop)
+    Git::new(&top)
+        .args(["add", "-A"])
+        .paths(paths)
+        .limit(Limit::Long)
+        .bytes()
+        .map(drop)
 }
 
 /// Throws away the changes to `paths`: files in the last commit go back to
@@ -89,35 +90,28 @@ pub fn stage(folder: &Path, paths: &[String]) -> Result<()> {
 /// on disk.
 pub fn rollback(folder: &Path, paths: &[String]) -> Result<()> {
     let top = toplevel(folder)?;
-    let (committed, new): (Vec<String>, Vec<String>) = paths
-        .iter()
-        .cloned()
-        .partition(|path| run(&top, &["cat-file", "-e", &format!("HEAD:{path}")]).is_ok());
+    let committed_set = in_head(&top, paths)?;
+    let (committed, new): (Vec<&String>, Vec<&String>) =
+        paths.iter().partition(|path| committed_set.contains(*path));
 
     if !committed.is_empty() {
-        let mut args = vec![
-            "restore".to_owned(),
-            "--source=HEAD".to_owned(),
-            "--staged".to_owned(),
-            "--worktree".to_owned(),
-            "--".to_owned(),
-        ];
-        args.extend(literal(&committed));
-        run_owned(&top, &args, DEFAULT_TIMEOUT)?;
+        Git::new(&top)
+            .args(["restore", "--source=HEAD", "--staged", "--worktree"])
+            .paths(committed)
+            .limit(Limit::Long)
+            .bytes()?;
     }
-    let staged: Vec<String> = new
+    let indexed = in_index(&top, paths)?;
+    let staged: Vec<&String> = new
         .into_iter()
-        .filter(|path| in_index(&top, path))
+        .filter(|path| indexed.contains(*path))
         .collect();
     if !staged.is_empty() {
-        let mut args = vec![
-            "rm".to_owned(),
-            "--cached".to_owned(),
-            "-q".to_owned(),
-            "--".to_owned(),
-        ];
-        args.extend(literal(&staged));
-        run_owned(&top, &args, DEFAULT_TIMEOUT)?;
+        Git::new(&top)
+            .args(["rm", "--cached", "-q"])
+            .paths(staged)
+            .limit(Limit::Long)
+            .bytes()?;
     }
     Ok(())
 }
@@ -132,39 +126,55 @@ pub fn head_message(folder: &Path) -> Result<Option<String>> {
 
 /// Whether a merge is waiting to be committed.
 pub fn is_merging(top: &Path) -> bool {
-    run(top, &["rev-parse", "-q", "--verify", "MERGE_HEAD"]).is_ok()
+    Git::new(top)
+        .args(["rev-parse", "-q", "--verify", "MERGE_HEAD"])
+        .succeeds()
 }
 
-fn toplevel(folder: &Path) -> Result<std::path::PathBuf> {
+fn toplevel(folder: &Path) -> Result<PathBuf> {
     Ok(run(folder, &["rev-parse", "--show-toplevel"])?
         .trim_end()
         .into())
 }
 
-fn in_index(top: &Path, path: &str) -> bool {
-    run(
-        top,
-        &[
-            "ls-files",
-            "--error-unmatch",
-            "--",
-            &format!(":(literal){path}"),
-        ],
-    )
-    .is_ok()
+/// Which of `paths` are in the index, in one call.
+fn in_index(top: &Path, paths: &[String]) -> Result<HashSet<String>> {
+    if paths.is_empty() {
+        return Ok(HashSet::new());
+    }
+    let listed = Git::new(top)
+        .args(["ls-files", "-z"])
+        .paths(paths)
+        .lossy()?;
+    Ok(listed
+        .split('\0')
+        .filter(|path| !path.is_empty())
+        .map(str::to_owned)
+        .collect())
 }
 
-fn literal(paths: &[String]) -> Vec<String> {
-    paths
+/// Which of `paths` are in the last commit, in one call. Before the first
+/// commit, none are.
+fn in_head(top: &Path, paths: &[String]) -> Result<HashSet<String>> {
+    if paths.is_empty()
+        || !Git::new(top)
+            .args(["rev-parse", "-q", "--verify", "HEAD"])
+            .succeeds()
+    {
+        return Ok(HashSet::new());
+    }
+    let input: String = paths.iter().map(|path| format!("HEAD:{path}\n")).collect();
+    let answers = Git::new(top)
+        .args(["cat-file", "--batch-check"])
+        .input(input.as_bytes())
+        .lossy()?;
+    // One answer per question, in order; a missing one ends in `missing`.
+    Ok(paths
         .iter()
-        .map(|path| format!(":(literal){path}"))
-        .collect()
-}
-
-fn run_owned(top: &Path, args: &[String], timeout: Duration) -> Result<String> {
-    let args: Vec<&str> = args.iter().map(String::as_str).collect();
-    let bytes = runner::run_bytes(top, &args, timeout)?;
-    Ok(String::from_utf8_lossy(&bytes).into_owned())
+        .zip(answers.lines())
+        .filter(|(_, answer)| !answer.ends_with(" missing"))
+        .map(|(path, _)| path.clone())
+        .collect())
 }
 
 #[cfg(test)]
@@ -289,6 +299,39 @@ mod tests {
         assert_eq!(fs::read_to_string(root.join("del")).unwrap(), "1\n");
         // The new file is out of the index but still on disk.
         assert_eq!(fs::read_to_string(root.join("new")).unwrap(), "n\n");
+        assert_eq!(state(root), vec!["?? new"]);
+    }
+
+    #[test]
+    fn rolls_back_files_with_odd_names_together() {
+        let dir = repo();
+        let root = dir.path();
+        let names = ["a b.txt", "[x].txt", "*.txt", "ünï.txt"];
+        for name in names {
+            fs::write(root.join(name), "1\n").unwrap();
+        }
+        commit_all(root, "base");
+        for name in names {
+            fs::write(root.join(name), "2\n").unwrap();
+        }
+        let paths: Vec<String> = names.map(String::from).to_vec();
+        rollback(root, &paths).unwrap();
+        for name in names {
+            assert_eq!(
+                fs::read_to_string(root.join(name)).unwrap(),
+                "1\n",
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
+    fn rolls_back_before_the_first_commit_by_unstaging() {
+        let dir = repo();
+        let root = dir.path();
+        fs::write(root.join("new"), "n\n").unwrap();
+        run(root, &["add", "new"]).unwrap();
+        rollback(root, &["new".to_owned()]).unwrap();
         assert_eq!(state(root), vec!["?? new"]);
     }
 

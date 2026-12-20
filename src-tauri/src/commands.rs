@@ -67,6 +67,12 @@ pub async fn write_file(path: PathBuf, contents: String) -> Result<WriteResult> 
     .await
 }
 
+/// Creates an empty file; fails if something with that name already exists.
+#[tauri::command]
+pub async fn create_file(path: PathBuf) -> Result<()> {
+    blocking(move || files::create_new(&path)).await
+}
+
 /// Modification times of `paths`, `None` for files that no longer exist.
 #[tauri::command]
 pub async fn stat_files(paths: Vec<PathBuf>) -> Result<Vec<Option<u64>>> {
@@ -400,8 +406,8 @@ pub async fn git_blame(path: PathBuf, text: String) -> Result<git::history::Blam
 
 /// Stops the fetch, pull or push that is running.
 #[tauri::command]
-pub fn git_cancel() {
-    git::branches::cancel();
+pub fn git_cancel(folder: PathBuf) {
+    git::branches::cancel(&folder);
 }
 
 /// The text change markers compare `path` against; `None` if there should be none.

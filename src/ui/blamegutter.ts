@@ -3,7 +3,7 @@
 // typed since the last save show as "Not Committed Yet". Hover shows the
 // commit message; click asks for that commit to be shown.
 
-import { type Extension, StateEffect, StateField } from "@codemirror/state";
+import { type EditorState, type Extension, StateEffect, StateField } from "@codemirror/state";
 import { EditorView, GutterMarker, gutter, ViewPlugin, type ViewUpdate } from "@codemirror/view";
 
 import { ageBucket, shortDate, shortHash } from "../core/githistory";
@@ -80,6 +80,18 @@ function markerFor(blame: Blame | null, lineNumber: number, now: number): BlameM
     ? "Not committed yet"
     : `${commit.summary}\n${commit.author}, ${shortDate(commit.date)}\n${shortHash(commit.hash)}`;
   return new BlameMarker(text.trim(), ageBucket(commit.date, now), commit.hash, title);
+}
+
+/** What the gutter shows on line `lineNumber` (1-based), for tests; `null` before blame loads. */
+export function blameLine(
+  state: EditorState,
+  lineNumber: number,
+  now: number,
+): { text: string; title: string; hash: string; bucket: number } | null {
+  const marker = markerFor(state.field(blameField, false) ?? null, lineNumber, now);
+  return (
+    marker && { text: marker.text, title: marker.title, hash: marker.hash, bucket: marker.bucket }
+  );
 }
 
 function blameGutter(callbacks: BlameCallbacks): Extension {

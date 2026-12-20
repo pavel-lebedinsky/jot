@@ -18,6 +18,7 @@ const actions = () => ({
   compareWithClipboard: vi.fn(),
   compareWithActiveTab: vi.fn(),
   reveal: vi.fn(),
+  newFile: vi.fn(),
 });
 
 const file = (path: string): TreeItem => ({ path, isDir: false });
@@ -38,6 +39,8 @@ describe("treeMenu", () => {
     const a = actions();
     const items = treeMenu([file("/p/a.txt")], a, true);
     expect(labels(items)).toEqual([
+      "New File…",
+      "—",
       "Open",
       "Compare with Clipboard",
       "Compare with Active Tab",
@@ -46,6 +49,15 @@ describe("treeMenu", () => {
     ]);
     run(items, "Compare with Clipboard");
     expect(a.compareWithClipboard).toHaveBeenCalledWith("/p/a.txt");
+  });
+
+  it("creates a new file inside a folder, or beside a file", () => {
+    const a = actions();
+    run(treeMenu([folder("/p/src")], a, false), "New File…");
+    expect(a.newFile).toHaveBeenLastCalledWith("/p/src");
+    run(treeMenu([file("/p/src/a.txt")], a, false), "New File…");
+    expect(a.newFile).toHaveBeenLastCalledWith("/p/src");
+    expect(labels(treeMenu([file("/p/a"), file("/p/b")], a, false))).not.toContain("New File…");
   });
 
   it("leaves out Compare with Active Tab when there is nothing to compare with", () => {
@@ -79,7 +91,11 @@ describe("treeMenu", () => {
   });
 
   it("offers only Reveal for one folder", () => {
-    expect(labels(treeMenu([folder("/x")], actions(), true))).toEqual(["Reveal in Finder"]);
+    expect(labels(treeMenu([folder("/x")], actions(), true))).toEqual([
+      "New File…",
+      "—",
+      "Reveal in Finder",
+    ]);
   });
 });
 
@@ -280,6 +296,8 @@ describe("Git entries", () => {
         actions: gitActions(),
       });
       expect(labels(items)).toEqual([
+        "New File…",
+        "—",
         "Open",
         "Compare with Clipboard",
         "Compare with Active Tab",
@@ -300,7 +318,14 @@ describe("Git entries", () => {
         items: [item("/p/a.txt", null)],
         actions: gitActions(),
       });
-      expect(labels(items)).toEqual(["Open", "Compare with Clipboard", "—", "Reveal in Finder"]);
+      expect(labels(items)).toEqual([
+        "New File…",
+        "—",
+        "Open",
+        "Compare with Clipboard",
+        "—",
+        "Reveal in Finder",
+      ]);
     });
 
     it("works for a folder", () => {
@@ -309,6 +334,8 @@ describe("Git entries", () => {
         actions: gitActions(),
       });
       expect(labels(items)).toEqual([
+        "New File…",
+        "—",
         "Show Folder History",
         "—",
         "Commit Directory…",

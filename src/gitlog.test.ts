@@ -203,7 +203,7 @@ describe("GitLog", () => {
     it("can show all branches or start from one", async () => {
       const log = create();
       await log.start();
-      await log.setFilter({ branch: "--all" });
+      await log.setFilter({ branch: null });
       expect(backend.gitLog).toHaveBeenLastCalledWith("/p", { skip: 0, limit: 100, all: true });
       await log.setFilter({ branch: "origin/main" });
       expect(backend.gitLog).toHaveBeenLastCalledWith("/p", {
@@ -269,11 +269,43 @@ describe("GitLog", () => {
       );
     });
 
-    it("has nothing to open on double-click in the repository log", async () => {
+    it("in the repository log, opens a commit's only file, or leaves the choice to the view", async () => {
       const log = create();
       await log.start();
-      await log.open(hash(2));
+      // Two files: nothing to pick for the user.
+      expect(await log.open(hash(2))).toBe(false);
       expect(actions.showChange).not.toHaveBeenCalled();
+
+      backend.gitCommitChanges.mockResolvedValue([change("only.txt")]);
+      expect(await log.open(hash(1))).toBe(true);
+      expect(actions.showChange).toHaveBeenCalledWith(
+        expect.objectContaining({ hash: hash(1) }),
+        change("only.txt"),
+      );
+    });
+
+    it("confirms a copy until the next action", async () => {
+      const log = create();
+      await log.start();
+      const copyHash = log.commitMenu(hash(2)).find((i) => "label" in i && i.label === "Copy Hash");
+      if (!copyHash || !("action" in copyHash)) throw new Error("no Copy Hash");
+      copyHash.action();
+      await vi.waitFor(() => expect(log.model.notice).toBe("Copied the hash"));
+      expect(copied).toEqual([hash(2)]);
+      await log.select(hash(1));
+      expect(log.model.notice).toBeNull();
+    });
+
+    it("stops telling a listener about changes once it unsubscribes", async () => {
+      const log = create();
+      let heard = 0;
+      const stop = log.onChange(() => heard++);
+      await log.start();
+      const before = heard;
+      expect(before).toBeGreaterThan(0);
+      stop();
+      await log.select(hash(2));
+      expect(heard).toBe(before);
     });
 
     it("offers change and compare entries for a commit", async () => {

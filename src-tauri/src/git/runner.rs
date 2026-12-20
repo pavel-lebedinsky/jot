@@ -1,12 +1,19 @@
 //! Running the `git` command: finding it, keeping it from waiting on input
-//! nobody can give, and limiting how long it may take.
+//! nobody can give, limiting how long it may take, and letting the user stop
+//! the slow ones.
+//!
+//! Every call goes through [`Git`], which decides three things in one place:
+//! how long the command may run ([`Limit`]), that values typed by the user
+//! can never be read as options ([`Git::operands`], [`Git::paths`]), and that
+//! on Windows no console window flashes up.
 
 use std::{
+    ffi::{OsStr, OsString},
     io::{Read, Write},
     path::{Path, PathBuf},
     process::{Command, Stdio},
     sync::{
-        OnceLock,
+        Arc, Mutex, OnceLock,
         atomic::{AtomicBool, Ordering},
     },
     thread,
@@ -15,65 +22,194 @@ use std::{
 
 use crate::error::{AppError, Result};
 
-/// The oldest Git whose `status --porcelain=v2` output Jot relies on.
+/// The oldest Git whose `status --porcelain=v2` output and `--end-of-options`
+/// Jot relies on.
 const MIN_VERSION: (u32, u32) = (2, 25);
 
-/// Longest a quick, read-only command may take.
-pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(30);
-
-/// Runs `git -C dir args…` and returns its output as UTF-8 text.
-pub fn run(dir: &Path, args: &[&str]) -> Result<String> {
-    let bytes = run_bytes(dir, args, DEFAULT_TIMEOUT)?;
-    String::from_utf8(bytes).map_err(|_| AppError::NotUtf8 {
-        path: dir.to_path_buf(),
-    })
+/// How long a command may run before it is stopped.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Limit {
+    /// Reads that should be instant: status, log, show.
+    Quick,
+    /// Commands that change the repository and may run hooks or filters
+    /// (Git LFS): commit, checkout, merge, rebase, stash. Stopping one halfway
+    /// would leave the repository half changed, so the limit is generous.
+    Long,
+    /// Fetch, pull, push: as long as they take, but the user can cancel.
+    Network,
 }
 
-/// Runs `git -C dir args…` and returns its raw output. Fails with Git's own
-/// message if the command fails, and if it takes longer than `timeout`.
-pub fn run_bytes(dir: &Path, args: &[&str], timeout: Duration) -> Result<Vec<u8>> {
-    execute(dir, args, timeout, &Options::default())
+impl Limit {
+    fn duration(self) -> Duration {
+        match self {
+            Self::Quick => Duration::from_secs(30),
+            Self::Long => Duration::from_secs(15 * 60),
+            Self::Network => Duration::from_secs(24 * 60 * 60),
+        }
+    }
 }
 
-/// Runs `git` with `input` on its standard input.
-pub fn run_with_input(dir: &Path, args: &[&str], input: &[u8]) -> Result<Vec<u8>> {
-    let options = Options {
-        input: Some(input),
-        cancel: None,
-    };
-    execute(dir, args, DEFAULT_TIMEOUT, &options)
-}
-
-/// Set by [`cancel_network`]; ends the running fetch, pull or push.
-static CANCEL_NETWORK: AtomicBool = AtomicBool::new(false);
-
-/// Runs a command that talks to a remote. It has no time limit, since a big
-/// push can take as long as it takes, but it can be cancelled.
-pub fn run_network(dir: &Path, args: &[&str]) -> Result<String> {
-    CANCEL_NETWORK.store(false, Ordering::SeqCst);
-    let options = Options {
-        input: None,
-        cancel: Some(&CANCEL_NETWORK),
-    };
-    let bytes = execute(dir, args, Duration::from_secs(24 * 60 * 60), &options)?;
-    Ok(String::from_utf8_lossy(&bytes).into_owned())
-}
-
-/// Stops the running fetch, pull or push, if any.
-pub fn cancel_network() {
-    CANCEL_NETWORK.store(true, Ordering::SeqCst);
-}
-
-#[derive(Default)]
-struct Options<'a> {
+/// One `git -C dir …` command, built up and then run.
+#[must_use]
+pub struct Git<'a> {
+    dir: &'a Path,
+    args: Vec<OsString>,
     input: Option<&'a [u8]>,
-    cancel: Option<&'a AtomicBool>,
+    limit: Limit,
 }
 
-fn execute(dir: &Path, args: &[&str], timeout: Duration, options: &Options) -> Result<Vec<u8>> {
+impl<'a> Git<'a> {
+    pub fn new(dir: &'a Path) -> Self {
+        Self {
+            dir,
+            args: Vec::new(),
+            input: None,
+            limit: Limit::Quick,
+        }
+    }
+
+    pub fn arg(mut self, arg: impl AsRef<OsStr>) -> Self {
+        self.args.push(arg.as_ref().to_owned());
+        self
+    }
+
+    pub fn args<S: AsRef<OsStr>>(mut self, args: impl IntoIterator<Item = S>) -> Self {
+        self.args
+            .extend(args.into_iter().map(|arg| arg.as_ref().to_owned()));
+        self
+    }
+
+    /// Branch names, revisions and other values that may come from the user:
+    /// after `--end-of-options`, so `--output=…` is a name, not an option.
+    pub fn operands<S: AsRef<OsStr>>(self, values: impl IntoIterator<Item = S>) -> Self {
+        self.arg("--end-of-options").args(values)
+    }
+
+    /// Paths relative to the repository's top folder, matched literally
+    /// (no globs), after `--`.
+    pub fn paths<S: AsRef<str>>(self, paths: impl IntoIterator<Item = S>) -> Self {
+        self.arg("--").args(
+            paths
+                .into_iter()
+                .map(|path| format!(":(literal){}", path.as_ref())),
+        )
+    }
+
+    /// Runs it in another folder.
+    pub fn in_dir(mut self, dir: &'a Path) -> Self {
+        self.dir = dir;
+        self
+    }
+
+    pub fn input(mut self, input: &'a [u8]) -> Self {
+        self.input = Some(input);
+        self
+    }
+
+    pub fn limit(mut self, limit: Limit) -> Self {
+        self.limit = limit;
+        self
+    }
+
+    /// Runs it; the output must be UTF-8.
+    pub fn text(self) -> Result<String> {
+        let dir = self.dir.to_path_buf();
+        String::from_utf8(self.bytes()?).map_err(|_| AppError::NotUtf8 { path: dir })
+    }
+
+    /// Runs it; output that is not UTF-8 is repaired.
+    pub fn lossy(self) -> Result<String> {
+        Ok(String::from_utf8_lossy(&self.bytes()?).into_owned())
+    }
+
+    /// Runs it and only reports whether it worked.
+    pub fn succeeds(self) -> bool {
+        self.bytes().is_ok()
+    }
+
+    /// Runs it and returns its raw output. Fails with Git's own message if
+    /// the command fails, takes longer than its limit, or is cancelled.
+    pub fn bytes(self) -> Result<Vec<u8>> {
+        let cancel = (self.limit == Limit::Network).then(|| Running::register(self.dir));
+        execute(
+            self.dir,
+            &self.args,
+            self.input,
+            self.limit.duration(),
+            cancel.as_ref().map(|running| &*running.flag),
+        )
+    }
+}
+
+/// Runs a quick `git -C dir args…` and returns its output as UTF-8 text.
+pub fn run(dir: &Path, args: &[&str]) -> Result<String> {
+    Git::new(dir).args(args).text()
+}
+
+/// The network commands running now, by repository, so each window's Cancel
+/// stops its own and nothing else.
+static RUNNING: Mutex<Vec<(PathBuf, Arc<AtomicBool>)>> = Mutex::new(Vec::new());
+
+/// A network command's entry in [`RUNNING`], removed when it ends.
+struct Running {
+    flag: Arc<AtomicBool>,
+}
+
+impl Running {
+    fn register(dir: &Path) -> Self {
+        let flag = Arc::new(AtomicBool::new(false));
+        lock_running().push((dir.to_path_buf(), Arc::clone(&flag)));
+        Self { flag }
+    }
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        lock_running().retain(|(_, flag)| !Arc::ptr_eq(flag, &self.flag));
+    }
+}
+
+fn lock_running() -> std::sync::MutexGuard<'static, Vec<(PathBuf, Arc<AtomicBool>)>> {
+    RUNNING
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// Stops the fetch, pull or push running in `dir`. Returns whether one was.
+pub fn cancel(dir: &Path) -> bool {
+    let running = lock_running();
+    let mut found = false;
+    for (_, flag) in running.iter().filter(|(running_in, _)| running_in == dir) {
+        flag.store(true, Ordering::SeqCst);
+        found = true;
+    }
+    found
+}
+
+/// A `git` command that never opens a console window (Windows starts one for
+/// every console program a windowed app runs, unless told not to).
+fn command(executable: &Path) -> Command {
+    #[allow(unused_mut)]
+    let mut command = Command::new(executable);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    command
+}
+
+fn execute(
+    dir: &Path,
+    args: &[OsString],
+    input: Option<&[u8]>,
+    timeout: Duration,
+    cancel: Option<&AtomicBool>,
+) -> Result<Vec<u8>> {
     let executable =
         executable().ok_or_else(|| AppError::Unavailable("git is not installed".into()))?;
-    let mut child = Command::new(executable)
+    let mut child = command(executable)
         .arg("-C")
         .arg(dir)
         .args(args)
@@ -84,7 +220,7 @@ fn execute(dir: &Path, args: &[&str], timeout: Duration, options: &Options) -> R
         .env("GIT_OPTIONAL_LOCKS", "0")
         // Stable messages.
         .env("LC_ALL", "C")
-        .stdin(if options.input.is_some() {
+        .stdin(if input.is_some() {
             Stdio::piped()
         } else {
             Stdio::null()
@@ -95,7 +231,7 @@ fn execute(dir: &Path, args: &[&str], timeout: Duration, options: &Options) -> R
         .map_err(|err| AppError::Unavailable(format!("cannot run git: {err}")))?;
 
     // Feed the input from a thread too: Git may write before it has read it all.
-    let feeder = options.input.and_then(|input| {
+    let feeder = input.and_then(|input| {
         let mut stdin = child.stdin.take()?;
         let input = input.to_vec();
         Some(thread::spawn(move || {
@@ -109,6 +245,8 @@ fn execute(dir: &Path, args: &[&str], timeout: Duration, options: &Options) -> R
     let stderr = drain(child.stderr.take());
 
     let started = Instant::now();
+    // Quick commands are noticed at once; long ones are checked less often.
+    let mut pause = Duration::from_millis(1);
     let status = loop {
         match child.try_wait() {
             Ok(Some(status)) => break status,
@@ -117,20 +255,21 @@ fn execute(dir: &Path, args: &[&str], timeout: Duration, options: &Options) -> R
                 let _ = child.wait();
                 return Err(AppError::Unavailable(format!(
                     "git {} took longer than {} seconds",
-                    args.first().copied().unwrap_or(""),
+                    args.first()
+                        .map(|arg| arg.to_string_lossy())
+                        .unwrap_or_default(),
                     timeout.as_secs()
                 )));
             }
-            Ok(None)
-                if options
-                    .cancel
-                    .is_some_and(|flag| flag.load(Ordering::SeqCst)) =>
-            {
+            Ok(None) if cancel.is_some_and(|flag| flag.load(Ordering::SeqCst)) => {
                 let _ = child.kill();
                 let _ = child.wait();
                 return Err(AppError::Unavailable("cancelled".into()));
             }
-            Ok(None) => thread::sleep(Duration::from_millis(2)),
+            Ok(None) => {
+                thread::sleep(pause);
+                pause = (pause * 2).min(Duration::from_millis(50));
+            }
             Err(err) => return Err(AppError::Unavailable(format!("cannot run git: {err}"))),
         }
     };
@@ -146,6 +285,7 @@ fn execute(dir: &Path, args: &[&str], timeout: Duration, options: &Options) -> R
         .trim()
         .to_owned();
     Err(AppError::Unavailable(if message.is_empty() {
+        let args: Vec<_> = args.iter().map(|arg| arg.to_string_lossy()).collect();
         format!("git {} failed", args.join(" "))
     } else {
         message
@@ -167,7 +307,7 @@ pub fn availability() -> &'static std::result::Result<(), String> {
     static AVAILABILITY: OnceLock<std::result::Result<(), String>> = OnceLock::new();
     AVAILABILITY.get_or_init(|| {
         let path = executable().ok_or("git is not installed")?;
-        let output = Command::new(path)
+        let output = command(path)
             .arg("--version")
             .output()
             .map_err(|err| format!("cannot run git: {err}"))?;
@@ -275,16 +415,69 @@ mod tests {
     #[test]
     fn stops_commands_that_take_too_long() {
         let dir = tempfile::tempdir().unwrap();
-        // `git credential-cache--daemon`-style waiting is not portable, so use an
-        // alias that sleeps.
-        let error = run_bytes(
+        // An alias that sleeps stands in for a command that hangs.
+        let error = execute(
             dir.path(),
-            &["-c", "alias.nap=!sleep 5", "nap"],
+            &["-c".into(), "alias.nap=!sleep 5".into(), "nap".into()],
+            None,
             Duration::from_millis(100),
+            None,
         );
         if cfg!(unix) {
             assert!(error.unwrap_err().to_string().contains("took longer"));
         }
+    }
+
+    #[test]
+    fn operands_are_never_read_as_options() {
+        let dir = super::super::testing::repo();
+        let out = dir.path().join("written");
+        let rev = format!("--output={}", out.display());
+        let error = Git::new(dir.path())
+            .arg("log")
+            .operands([&rev])
+            .text()
+            .unwrap_err();
+        assert!(!out.exists(), "the value was taken as an option");
+        assert!(error.to_string().contains("--output"), "{error}");
+    }
+
+    #[test]
+    fn paths_are_literal() {
+        let dir = super::super::testing::repo();
+        std::fs::write(dir.path().join("a*.txt"), "x").unwrap();
+        std::fs::write(dir.path().join("ab.txt"), "x").unwrap();
+        let listed = Git::new(dir.path())
+            .args(["ls-files", "--others"])
+            .paths(["a*.txt"])
+            .text()
+            .unwrap();
+        assert_eq!(listed.trim(), "a*.txt");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn cancelling_stops_only_that_folders_network_command() {
+        let busy = tempfile::tempdir().unwrap();
+        let other = tempfile::tempdir().unwrap();
+        let dir = busy.path().to_path_buf();
+        let worker = thread::spawn(move || {
+            Git::new(&dir)
+                .args(["-c", "alias.nap=!sleep 5", "nap"])
+                .limit(Limit::Network)
+                .bytes()
+        });
+        let started = Instant::now();
+        while !cancel(busy.path()) {
+            assert!(started.elapsed() < Duration::from_secs(5), "never started");
+            thread::sleep(Duration::from_millis(5));
+        }
+        assert!(!cancel(other.path()));
+        let error = worker.join().unwrap().unwrap_err();
+        assert_eq!(error.to_string(), "cancelled");
+        assert!(started.elapsed() < Duration::from_secs(4));
+        // Finished commands are forgotten.
+        assert!(!cancel(busy.path()));
     }
 
     #[test]

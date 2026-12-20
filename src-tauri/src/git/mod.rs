@@ -21,7 +21,12 @@ use runner::run;
 /// The repository's top folder and `path` inside it, as Git spells paths.
 fn locate(path: &Path) -> Result<(PathBuf, String)> {
     let file = fs::canonicalize(path).at(path)?;
-    let dir = file.parent().unwrap_or(Path::new("/"));
+    // A folder is asked about itself: its parent may be outside the repository.
+    let dir = if file.is_dir() {
+        file.as_path()
+    } else {
+        file.parent().unwrap_or(Path::new("/"))
+    };
     let top = PathBuf::from(run(dir, &["rev-parse", "--show-toplevel"])?.trim_end());
     let top = fs::canonicalize(&top).unwrap_or(top);
     let relative = file.strip_prefix(&top).map_err(|_| {

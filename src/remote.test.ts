@@ -92,7 +92,7 @@ describe("Remote", () => {
     expect(backend.gitPull).not.toHaveBeenCalled();
 
     await remote.cancel();
-    expect(backend.gitCancel).toHaveBeenCalled();
+    expect(backend.gitCancel).toHaveBeenCalledWith("/p");
     finish();
     await running;
   });

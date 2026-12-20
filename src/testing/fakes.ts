@@ -87,7 +87,7 @@ export class FakeBackend implements Backend {
   gitPull = vi.fn<(folder: string) => Promise<string>>(() => Promise.resolve(""));
   gitPush = vi.fn<(folder: string) => Promise<string>>(() => Promise.resolve(""));
   gitOutgoing = vi.fn<(folder: string) => Promise<string[]>>(() => Promise.resolve([]));
-  gitCancel = vi.fn<() => Promise<void>>(() => Promise.resolve());
+  gitCancel = vi.fn<(folder: string) => Promise<void>>(() => Promise.resolve());
   gitLog = vi.fn<(folder: string, query: LogQuery) => Promise<GitCommit[]>>(() =>
     Promise.resolve([]),
   );
@@ -155,6 +155,14 @@ export class FakeBackend implements Backend {
     return Promise.resolve({ modified: this.clock });
   }
 
+  createFile(path: string): Promise<void> {
+    if (this.files.has(path) || this.dirs.has(path)) {
+      return Promise.reject(new Error(`${path}: already exists`));
+    }
+    this.touch(path, "");
+    return Promise.resolve();
+  }
+
   statFiles(paths: string[]): Promise<(number | null)[]> {
     return Promise.resolve(paths.map((path) => this.files.get(path)?.modified ?? null));
   }
@@ -219,6 +227,9 @@ export class FakeEditor implements EditorPort {
   }
   getText(id: string): string {
     return this.texts.get(id) ?? "";
+  }
+  getTextStart(id: string, length: number): string {
+    return (this.texts.get(id) ?? "").slice(0, length);
   }
   getViewState(id: string): ViewState {
     return this.views.get(id) ?? { selection: null, scrollAnchor: null };

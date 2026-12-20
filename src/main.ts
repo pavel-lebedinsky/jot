@@ -23,10 +23,9 @@ import {
   onSettingsChanged,
   onWindowFocused,
 } from "./platform/events";
-import type { Blame, GitStatus } from "./core/types";
-import type { GitStates } from "./core/gitstatus";
-import { joinPath } from "./core/text";
-import { type GitItem, type GitMenuActions, commitMenu, editorMenu, treeMenu } from "./menus";
+import type { Blame } from "./core/types";
+import { GitContext } from "./gitcontext";
+import { type GitMenuActions, commitMenu, editorMenu, treeMenu } from "./menus";
 import {
   tauriBackend,
   tauriClipboard,
@@ -98,38 +97,22 @@ async function main(): Promise<void> {
   });
 
   const picker = new Picker(document.body, () => editor.focus());
-  /** The latest status of the repository the folder is in, or `null`. */
-  let latestStatus: GitStatus | null = null;
-  let latestStates: GitStates | null = null;
-  /** `path` relative to the repository's root, or `null` outside it. */
-  const repoRelative = (path: string): string | null => {
-    const root = latestStatus?.root;
-    return root !== undefined && path.startsWith(`${root}/`) ? path.slice(root.length + 1) : null;
-  };
-  const absolute = (relative: string): string => joinPath(latestStatus?.root ?? "", relative);
-  const gitItem = (path: string, isDir: boolean): GitItem => ({
-    path,
-    isDir,
-    state: repoRelative(path) === null ? null : (latestStates?.get(path) ?? "clean"),
-  });
-  const relatives = (paths: string[]): string[] =>
-    paths.flatMap((path) => repoRelative(path) ?? []);
-  const gitActions: GitMenuActions = {
-    showHistory: (path, isDir) => void history.pathHistory(path, isDir ? "folder" : "file"),
+  const repo = new GitContext();
+  const gitActions: GitMenuActions = repo.menuActions({
+    showHistory: (path, scope) => void history.pathHistory(path, scope),
     compareWithLastCommit: (path) => void compare.fileWithLastCommit(path),
     compareWithBranch: (path) => void history.compareWithBranch(path),
     annotate: () => editor.toggleBlame(),
-    resolve: (path) => {
-      const relative = repoRelative(path);
-      if (relative !== null) void commit.resolve(relative);
-    },
-    commit: (paths) => {
-      commit.focusOn(relatives(paths));
+    resolve: (relative) => void commit.resolve(relative),
+    commit: (relatives) => {
+      commit.focusOn(relatives);
       void workspace.setSidebarView("commit", true);
     },
-    add: (paths) => void commit.add(relatives(paths)),
-    rollback: (paths) => void commit.rollbackUnder(relatives(paths)),
-  };
+    add: (relatives) => void commit.add(relatives),
+    rollback: (relatives) => void commit.rollbackUnder(relatives),
+  });
+  /** An absolute path from a repository-relative one. */
+  const absolute = (relative: string): string => repo.absolute(relative) ?? relative;
   const commitView = new CommitView({
     toggle: (path) => commit.toggle(path),
     toggleGroup: (group) => commit.toggleGroup(group),
@@ -173,10 +156,11 @@ async function main(): Promise<void> {
               compareWithClipboard: (path) => void compare.fileWithClipboard(path),
               compareWithActiveTab: (path) => void compare.fileWithActiveTab(path),
               reveal: (path) => void backend.revealInFileManager(path),
+              newFile: (dir) => void workspace.newFile(dir),
             },
             app.activeTab !== null,
             {
-              items: selection.map((item) => gitItem(item.path, item.isDir)),
+              items: selection.map((item) => repo.item(item.path, item.isDir)),
               actions: gitActions,
             },
           ),
@@ -229,7 +213,7 @@ async function main(): Promise<void> {
     backend,
     dialogs,
     picker,
-    status: () => latestStatus,
+    status: () => repo.status,
     refresh: () => git.refresh(),
     checkDisk: () => app.checkDisk(),
     compareWithCurrent: (branch) => history.compareBranchWithCurrent(branch),
@@ -237,7 +221,7 @@ async function main(): Promise<void> {
   const remote = new Remote({
     backend,
     dialogs,
-    status: () => latestStatus,
+    status: () => repo.status,
     refresh: () => git.refresh(),
     checkDisk: () => app.checkDisk(),
     view: { setProgress: (text) => statusBar.setProgress(text) },
@@ -248,7 +232,7 @@ async function main(): Promise<void> {
     picker,
     clipboard: tauriClipboard,
     compare,
-    status: () => latestStatus,
+    status: () => repo.status,
     activePath: () => app.activePath,
     now: () => Date.now(),
     openFile: (path) => app.openPath(path),
@@ -258,13 +242,13 @@ async function main(): Promise<void> {
     backend,
     folder: () => workspace.folder,
     onStatus: (status) => {
-      latestStatus = status;
+      repo.setStatus(status);
       void changes.sync(status);
       commit.setStatus(status);
     },
     view: {
       setStates: (states) => {
-        latestStates = states;
+        repo.setStates(states);
         sidebar.setGitStates(states);
       },
       setSummary: (summary) => statusBar.setGitSummary(summary),
@@ -306,7 +290,7 @@ async function main(): Promise<void> {
         {
           hasSelection: editor.getSelection(tab.id) !== null,
           hasFile: tab.path !== null,
-          git: tab.path === null ? null : gitItem(tab.path, false),
+          git: tab.path === null ? null : repo.item(tab.path, false),
         },
         {
           undo: () => editor.undo(),

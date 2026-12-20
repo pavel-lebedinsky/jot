@@ -10,10 +10,12 @@ What the automated tests cover, and what only a person (or a driven app) can che
 | Controllers: commit panel, branches, remote, history, change markers        | vitest with fake ports (a scripted picker, fake dialogs, a fake backend)  | `src/commit.test.ts`, `branches.test.ts`, `remote.test.ts`, … |
 | Pure logic: change list, branch order, relative times, diffs                | vitest, no DOM                                                            | `src/core/*.test.ts`                                          |
 | Menu ids match command ids                                                  | a test                                                                    | `src/menus.test.ts`                                           |
+| The Git Log view: rendering, scrolling while loading, keys, branch selector | vitest with happy-dom, against the real controller                        | `src/ui/logview.test.ts`                                      |
+| Absolute ↔ repository paths, Windows included; the git menu entries' paths  | vitest                                                                    | `src/core/repopath.test.ts`, `src/gitcontext.test.ts`         |
 
-**Not covered by anything automatic** (the vitest environment has no DOM, and nothing here can
-take a screenshot): the DOM views (`ui/commitview.ts`, `ui/changegutter.ts`,
-`ui/blamegutter.ts`, the status bar, the sidebar's third view), CSS and colors, the native
+**Not covered by anything automatic** (the log view, commit panel and both gutters have DOM tests
+in happy-dom, but nothing here can take a screenshot or lay out pages): how they look and
+measure, the status bar, the sidebar's third view), CSS and colors, the native
 menu and context menus, the IPC between the window and Rust (argument names such as
 `includeUntracked` ↔ `include_untracked`), and Git's behaviour inside the packaged app
 (`PATH` is not the shell's when started from the Dock).
@@ -131,29 +133,34 @@ Each line is one action and what to see. "Terminal" means checking with `git` in
 
 ### E. History, blame, compare (level 5)
 
-| #   | Folder / do                                                                              | Expect                                                                                                                                                                     |
-| --- | ---------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| E1  | `work`: open `docs/after.md`, right-click in the editor → Show History                   | The Git Log view opens, titled "History: after.md", listing the commits touching it **including the one before the rename**, newest first, with age and author.            |
-| E2  | Select each commit                                                                       | Below, files on the left (the file in bold) and subject, hash, author, date, parents and body on the right.                                                                |
-| E3  | Double-click the oldest commit                                                           | The diff opens over the log: left says "did not exist", right is read-only. Esc returns to the log.                                                                        |
-| E4  | Right-click a commit → Compare with Local                                                | Left is the file then (old name in the title if renamed), read-only; right is the working file, editable.                                                                  |
-| E5  | Right-click a commit → Copy Hash; paste into a tab                                       | A 40-character hash. Copy Message gives subject, blank line, body.                                                                                                         |
-| E6  | Git → Show Log…: type in "Search messages", then in "Author"; switch the branch selector | The list narrows after a short pause; the first match is selected; "All branches" shows commits not on `HEAD`.                                                             |
-| E7  | In the log, ↑ ↓ PageDown Home End, Enter, Esc                                            | Selection moves and scrolls into view; Enter in a file history opens the diff; Esc closes the view (or just the diff above it).                                            |
-| E7a | A repository with more than 100 commits                                                  | More load as you scroll to the bottom; the count shows "100+ commits" until all are loaded.                                                                                |
-| E7b | Commits with branch, remote and tag labels (`work` after `git tag v1`)                   | Colored labels before the subject; the current branch label is filled.                                                                                                     |
-| E7c | Right-click a file of a commit → Show History for File                                   | A second log opens over the first, for that file; Esc returns to the first.                                                                                                |
-| E7d | Right-click a commit → New Branch from Here…                                             | A name prompt; the branch is created at that commit and checked out; the status bar updates.                                                                               |
-| E7e | Right-click a folder in the tree → Show Folder History                                   | The log of commits touching anything in the folder; files inside it are in bold.                                                                                           |
-| E8  | `blame`: open `story.txt`, Git → Toggle Blame                                            | A gutter left of the line numbers: "Old Timer 20xx-…", "Mid Career …", "Newcomer …", shaded by age (older is fainter). The author shows only on the first line of a block. |
-| E9  | Hover a blame line; click it                                                             | Hover shows the commit message; click opens that commit's actions (Show Changed Files…).                                                                                   |
-| E10 | Type a new line                                                                          | After ~½ s the new line says "Not Committed Yet"; lines below keep their authors.                                                                                          |
-| E11 | Open another tab while blame is on; toggle blame off                                     | Blame shows in every tab; off removes it everywhere.                                                                                                                       |
-| E12 | `work`: open `src/app.ts` → Compare → With Branch… → `release/1.0`                       | Diff of the file there versus the working copy.                                                                                                                            |
-| E13 | Compare → With Revision… → `HEAD~3`; then a name that does not exist                     | The first compares; the second shows Git's error (or "does not exist at …").                                                                                               |
-| E14 | Branch popup → a branch → Compare with Current                                           | A list of the files that differ; each opens a diff with the current commit on the left; Escape leaves.                                                                     |
-| E15 | Show a commit that has a binary file (add a PNG, commit, history)                        | Its row appears in the files list; opening it says "binary file", no garbage.                                                                                              |
-| E16 | A file with a merge commit in history                                                    | Merge commits show a diff against their first parent.                                                                                                                      |
+| #   | Folder / do                                                                                  | Expect                                                                                                                                                                     |
+| --- | -------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| E1  | `work`: open `docs/after.md`, right-click in the editor → Show History                       | The Git Log view opens, titled "History: after.md", listing the commits touching it **including the one before the rename**, newest first, with age and author.            |
+| E2  | Select each commit                                                                           | Below, files on the left (the file in bold) and subject, hash, author, date, parents and body on the right.                                                                |
+| E3  | Double-click the oldest commit                                                               | The diff opens over the log: left says "did not exist", right is read-only. Esc returns to the log.                                                                        |
+| E4  | Right-click a commit → Compare with Local                                                    | Left is the file then (old name in the title if renamed), read-only; right is the working file, editable.                                                                  |
+| E5  | Right-click a commit → Copy Hash; paste into a tab                                           | A 40-character hash. Copy Message gives subject, blank line, body.                                                                                                         |
+| E6  | Git → Show Log…: type in "Search messages", then in "Author"; switch the branch selector     | The list narrows after a short pause; the first match is selected; "All branches" shows commits not on `HEAD`.                                                             |
+| E7  | In the log, ↑ ↓ PageDown Home End, Enter, Esc                                                | Selection moves and scrolls into view; Enter in a file history opens the diff; Esc closes the view (or just the diff above it).                                            |
+| E7a | A repository with more than 100 commits                                                      | More load as you scroll to the bottom; the count shows "100+ commits" until all are loaded.                                                                                |
+| E7b | Commits with branch, remote and tag labels (`work` after `git tag v1`)                       | Colored labels before the subject; the current branch label is filled.                                                                                                     |
+| E7c | Right-click a file of a commit → Show History for File                                       | A second log opens over the first, for that file; Esc returns to the first.                                                                                                |
+| E7d | Right-click a commit → New Branch from Here…                                                 | A name prompt; the branch is created at that commit and checked out; the status bar updates.                                                                               |
+| E7e | Right-click a folder in the tree → Show Folder History                                       | The log of commits touching anything in the folder; files inside it are in bold.                                                                                           |
+| E7f | Git → Show Log…, select a commit with several files, press Enter (or →)                      | Focus moves to the file list, first file highlighted; ↑ ↓ move, Enter opens its diff, ← goes back to the commits. A commit with one file opens its diff directly.          |
+| E7g | Scroll a 100+ commit log to the bottom with the mouse                                        | More commits load and the list stays where you scrolled (it does not jump back to the selected commit).                                                                    |
+| E7h | Type in "Search messages", press Esc; press Esc again                                        | The first Esc clears the field (the list widens again); the second closes the log.                                                                                         |
+| E7i | Right-click a commit → Copy Hash                                                             | The status at the top right says "Copied the hash" until you select another commit.                                                                                        |
+| E7j | Windows only: do anything that refreshes Git (focus the window, save, open the commit panel) | No console window flashes up.                                                                                                                                              |
+| E8  | `blame`: open `story.txt`, Git → Toggle Blame                                                | A gutter left of the line numbers: "Old Timer 20xx-…", "Mid Career …", "Newcomer …", shaded by age (older is fainter). The author shows only on the first line of a block. |
+| E9  | Hover a blame line; click it                                                                 | Hover shows the commit message; click opens that commit's actions (Show Changed Files…).                                                                                   |
+| E10 | Type a new line                                                                              | After ~½ s the new line says "Not Committed Yet"; lines below keep their authors.                                                                                          |
+| E11 | Open another tab while blame is on; toggle blame off                                         | Blame shows in every tab; off removes it everywhere.                                                                                                                       |
+| E12 | `work`: open `src/app.ts` → Compare → With Branch… → `release/1.0`                           | Diff of the file there versus the working copy.                                                                                                                            |
+| E13 | Compare → With Revision… → `HEAD~3`; then a name that does not exist                         | The first compares; the second shows Git's error (or "does not exist at …").                                                                                               |
+| E14 | Branch popup → a branch → Compare with Current                                               | A list of the files that differ; each opens a diff with the current commit on the left; Escape leaves.                                                                     |
+| E15 | Show a commit that has a binary file (add a PNG, commit, history)                            | Its row appears in the files list; opening it says "binary file", no garbage.                                                                                              |
+| E16 | A file with a merge commit in history                                                        | Merge commits show a diff against their first parent.                                                                                                                      |
 
 ### E2. Context menus
 
@@ -177,7 +184,7 @@ Each line is one action and what to see. "Terminal" means checking with `git` in
 
 | #   | Do                                                                                     | Expect                                                                                                                                                |
 | --- | -------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| F1  | Two windows on two repositories at once                                                | Each shows its own branch, tree colors and commit list; a fetch in one does not show progress in the other. (**Known:** cancel is global to the app.) |
+| F1  | Two windows on two repositories at once                                                | Each shows its own branch, tree colors and commit list; a fetch in one does not show progress in the other; Cancel in one leaves the other's running. |
 | F2  | Quit with a commit message typed, relaunch                                             | Session restore brings back tabs; the commit draft is restored.                                                                                       |
 | F3  | Windows and Linux: run `scripts/check.sh`; open the fixtures                           | Everything above except the Dock and macOS menu items.                                                                                                |
 | F4  | A repository path with spaces, brackets, non-ASCII characters (`my [repo] é`)          | Status, markers, commit, rollback and history all work.                                                                                               |
@@ -212,7 +219,6 @@ Each line is one action and what to see. "Terminal" means checking with `git` in
 
 - The Git menu is always present, not only in repositories; its items say "not a Git
   repository" outside one.
-- Cancelling stops the running fetch, pull or push of the whole app, not of one window.
 - Progress is a text ("Pushing…"), not Git's progress lines.
 - The log has no branch graph, and its rows are not virtualized. "Open This Version" as a
   read-only tab is not implemented; use Compare with Local instead. Tabs have no context menu.
@@ -229,6 +235,6 @@ Each line is one action and what to see. "Terminal" means checking with `git` in
 | R4  | Two folders both called `app` in different places | Both show `app — ~/path/to/parent` so they can be told apart.                                  |
 | R5  | Open 12 folders                                   | Only the 10 newest are listed.                                                                 |
 | R6  | Quit and relaunch                                 | The list is still there.                                                                       |
-| R7  | Rename a listed folder in Finder, then pick it    | Nothing opens; it disappears from the list.                                                    |
+| R7  | Rename a listed folder in Finder, then pick it    | A "Folder Not Found" message explains; nothing opens; it disappears from the list.             |
 | R8  | Clear Recent Folders                              | The submenu shows "No Recent Folders"; stays empty after a relaunch.                           |
 | R9  | Two windows open; open a folder in one            | The submenu is updated (the menu bar is shared on macOS).                                      |

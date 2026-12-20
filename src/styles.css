@@ -1517,6 +1517,20 @@ mark {
   background: var(--hover-bg);
 }
 
+/* The file picked with the keyboard (or a click) in the file list. */
+.log-file.active {
+  background: var(--selected-bg);
+}
+
+.log-files:focus {
+  outline: none;
+}
+
+.log-files:focus .log-file.active {
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+}
+
 .log-file.focused .log-file-name {
   font-weight: 700;
 }

@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{
     locate,
-    runner::{run, run_with_input},
+    runner::{Git, run},
 };
 use crate::error::{AppError, Result};
 
@@ -84,43 +84,48 @@ pub fn log(folder: &Path, query: &LogQuery) -> Result<Vec<Commit>> {
     let format = format!(
         "--format={RECORD}%H{FIELD}%P{FIELD}%an{FIELD}%ae{FIELD}%at{FIELD}%D{FIELD}%s{FIELD}%b{FIELD}"
     );
-    let skip = format!("--skip={}", query.skip);
-    let limit = format!("--max-count={}", query.limit.clamp(1, 1000));
-    let mut args = vec![
+    let mut git = Git::new(folder).args([
         "log".to_owned(),
         format,
-        skip,
-        limit,
+        format!("--skip={}", query.skip),
+        format!("--max-count={}", query.limit.clamp(1, 1000)),
         "--no-color".to_owned(),
         // Children before their parents, even when made in the same second.
         "--topo-order".to_owned(),
-    ];
+    ]);
     if let Some(text) = query.text.as_deref().filter(|text| !text.is_empty()) {
-        args.push("--fixed-strings".into());
-        args.push("--regexp-ignore-case".into());
-        args.push(format!("--grep={text}"));
+        git = git
+            .args(["--fixed-strings", "--regexp-ignore-case"])
+            .arg(format!("--grep={text}"));
     }
     if let Some(author) = query.author.as_deref().filter(|author| !author.is_empty()) {
-        args.push(format!("--author={author}"));
-    }
-    if query.all {
-        args.push("--all".into());
-    } else {
-        args.push(query.rev.clone().unwrap_or_else(|| "HEAD".into()));
+        git = git.arg(format!("--author={author}"));
     }
     let mut top = folder.to_path_buf();
+    let mut pathspec = None;
     if let Some(path) = &query.path {
         let (root, relative) = locate(Path::new(path))?;
         top = root;
-        args.extend([
-            "--follow".into(),
-            "--name-only".into(),
-            "--".into(),
-            relative,
-        ]);
+        // The top folder itself: Git takes `.`, not an empty path.
+        pathspec = Some(if relative.is_empty() {
+            ".".to_owned()
+        } else {
+            relative
+        });
+        git = git.args(["--follow", "--name-only"]);
     }
-    let args: Vec<&str> = args.iter().map(String::as_str).collect();
-    match run(&top, &args) {
+    // Options end here: the revision may be anything the user typed.
+    if query.all {
+        git = git.arg("--all");
+    } else {
+        git = git.operands([query.rev.as_deref().unwrap_or("HEAD")]);
+    }
+    if let Some(pathspec) = pathspec {
+        git = git.paths([pathspec]);
+    }
+    // The folder the history is read in: the repository's top for a path.
+    let git = git.in_dir(&top);
+    match git.text() {
         Ok(output) => Ok(parse_log(&output)),
         // A repository without commits has an empty history.
         Err(AppError::Unavailable(message))
@@ -183,16 +188,16 @@ pub fn commit_changes(folder: &Path, hash: &str) -> Result<Vec<FileChange>> {
         folder,
         &["rev-parse", "--verify", "-q", &format!("{hash}^1")],
     )
-    .map_or_else(|_| EMPTY_TREE.to_owned(), |out| out.trim().to_owned());
+    .map_or_else(|_| empty_tree(folder), |out| out.trim().to_owned());
     diff_names(folder, &parent, hash)
 }
 
 /// The files that differ between two revisions, renames detected.
 pub fn diff_names(folder: &Path, from: &str, to: &str) -> Result<Vec<FileChange>> {
-    let output = run(
-        folder,
-        &["diff", "--name-status", "-z", "-M", "--no-color", from, to],
-    )?;
+    let output = Git::new(folder)
+        .args(["diff", "--name-status", "-z", "-M", "--no-color"])
+        .operands([from, to])
+        .text()?;
     Ok(parse_name_status(&output))
 }
 
@@ -227,13 +232,34 @@ fn parse_name_status(output: &str) -> Vec<FileChange> {
 /// `path` (relative to the repository's top folder) as of `rev`; `None` if
 /// the revision has no such file.
 pub fn show_file(folder: &Path, rev: &str, path: &str) -> Result<Option<String>> {
-    match run(folder, &["show", &format!("{rev}:{path}")]) {
+    let shown = Git::new(folder)
+        .arg("show")
+        .operands([format!("{rev}:{path}")])
+        .text();
+    match shown {
         Ok(text) => Ok(Some(text)),
         Err(AppError::NotUtf8 { .. }) => Err(AppError::Unavailable(format!(
             "{path} is a binary file at {rev}"
         ))),
-        Err(_) => Ok(None),
+        // Only "no such file there" means absent; a bad revision or a
+        // timeout is an error to show.
+        Err(AppError::Unavailable(message)) if is_missing_path(&message) => Ok(None),
+        Err(error) => Err(error),
     }
+}
+
+/// Git's ways of saying a revision has no file at that path.
+fn is_missing_path(message: &str) -> bool {
+    message.contains("does not exist in") || message.contains("exists on disk, but not in")
+}
+
+/// The empty tree's id, in the repository's own hash (SHA-1 or SHA-256).
+fn empty_tree(folder: &Path) -> String {
+    Git::new(folder)
+        .args(["hash-object", "-t", "tree", "--stdin"])
+        .input(b"")
+        .text()
+        .map_or_else(|_| EMPTY_TREE.to_owned(), |id| id.trim().to_owned())
 }
 
 /// The path of a file, relative to its repository's top folder.
@@ -244,12 +270,12 @@ pub fn relative_path(path: &Path) -> Result<String> {
 /// Who last changed each line of `path`, as the file would be with `text`.
 pub fn blame(path: &Path, text: &str) -> Result<Blame> {
     let (top, relative) = locate(path)?;
-    let output = run_with_input(
-        &top,
-        &["blame", "--porcelain", "--contents", "-", "--", &relative],
-        text.as_bytes(),
-    )?;
-    Ok(parse_blame(&String::from_utf8_lossy(&output)))
+    let output = Git::new(&top)
+        // Blame takes a file name, not a pathspec: no `:(literal)`.
+        .args(["blame", "--porcelain", "--contents", "-", "--", &relative])
+        .input(text.as_bytes())
+        .lossy()?;
+    Ok(parse_blame(&output))
 }
 
 fn parse_blame(output: &str) -> Blame {
@@ -266,7 +292,9 @@ fn parse_blame(output: &str) -> Blame {
         }
         let mut words = line.split(' ');
         let first = words.next().unwrap_or_default();
-        let is_header = first.len() == 40 && first.bytes().all(|b| b.is_ascii_hexdigit());
+        // A commit id: 40 hex digits with SHA-1, 64 with SHA-256.
+        let is_header =
+            matches!(first.len(), 40 | 64) && first.bytes().all(|b| b.is_ascii_hexdigit());
         if is_header {
             let at = *index.entry(first.to_owned()).or_insert_with(|| {
                 commits.push(BlameCommit {
@@ -453,6 +481,45 @@ mod tests {
     }
 
     #[test]
+    fn the_history_of_the_top_folder_is_the_whole_log() {
+        let dir = repo();
+        let root = dir.path();
+        fs::write(root.join("a"), "1").unwrap();
+        commit_all(root, "one");
+        fs::write(root.join("a"), "2").unwrap();
+        commit_all(root, "two");
+
+        let history = log(
+            root,
+            &LogQuery {
+                path: Some(root.to_string_lossy().into_owned()),
+                ..query(10)
+            },
+        )
+        .unwrap();
+
+        assert_eq!(subjects(&history), vec!["two", "one"]);
+    }
+
+    #[test]
+    fn a_typed_revision_is_never_an_option() {
+        let dir = repo();
+        let root = dir.path();
+        fs::write(root.join("a"), "1").unwrap();
+        commit_all(root, "one");
+        let written = root.join("leak");
+        let result = log(
+            root,
+            &LogQuery {
+                rev: Some(format!("--output={}", written.display())),
+                ..query(10)
+            },
+        );
+        assert!(result.is_err());
+        assert!(!written.exists());
+    }
+
+    #[test]
     fn filters_by_text_and_author() {
         let dir = repo();
         let root = dir.path();
@@ -579,6 +646,8 @@ mod tests {
             Some("two\n")
         );
         assert_eq!(show_file(root, "HEAD~2", "bin").unwrap(), None);
+        // A revision that does not exist is an error, not a missing file.
+        assert!(show_file(root, "no-such-branch", "a").is_err());
         assert!(
             show_file(root, "HEAD", "bin")
                 .unwrap_err()
@@ -630,6 +699,16 @@ mod tests {
         assert_eq!(at(0).author, "Test");
         assert!(at(3).uncommitted);
         assert_eq!(at(3).author, "Not Committed Yet");
+    }
+
+    #[test]
+    fn parses_blame_with_sha256_ids() {
+        let id = "a".repeat(64);
+        let output =
+            format!("{id} 1 1 1\nauthor Ann\nauthor-time 5\nsummary s\n\tline\n{id} 2 2\n\tnext\n");
+        let blame = parse_blame(&output);
+        assert_eq!(blame.lines, vec![0, 0]);
+        assert_eq!(blame.commits[0].author, "Ann");
     }
 
     #[test]

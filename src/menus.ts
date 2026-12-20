@@ -3,6 +3,7 @@
 // a given selection is tested without the native menu.
 
 import type { RowState } from "./core/gitstatus";
+import { dirname } from "./core/text";
 import type { MenuItem } from "./ports";
 
 export interface TreeItem {
@@ -17,6 +18,7 @@ export interface TreeMenuActions {
   compareWithClipboard(path: string): void;
   compareWithActiveTab(path: string): void;
   reveal(path: string): void;
+  newFile(dir: string): void;
 }
 
 /** The file tree's menu for the selected rows (in the order they were selected). */
@@ -30,6 +32,12 @@ export function treeMenu(
   const files = selection.filter((item) => !item.isDir);
   const folders = selection.filter((item) => item.isDir);
   const items: MenuItem[] = [];
+  const single = selection.length === 1 ? selection[0] : undefined;
+  if (single) {
+    // Inside a folder, or beside a file.
+    const dir = single.isDir ? single.path : dirname(single.path);
+    items.push({ label: "New File…", action: () => actions.newFile(dir) }, { separator: true });
+  }
   const comparable = selection.length === 2 || selection.length === 3;
 
   if (files.length > 0) {
@@ -44,7 +52,6 @@ export function treeMenu(
   if (comparable && folders.length === selection.length) {
     items.push({ label: "Compare Folders", action: () => actions.compareFolders(paths) });
   }
-  const single = selection.length === 1 ? selection[0] : undefined;
   if (single && !single.isDir) {
     items.push({
       label: "Compare with Clipboard",
@@ -59,14 +66,20 @@ export function treeMenu(
   }
   const gitItems = git ? gitEntries(git.items, git.actions) : [];
   if (gitItems.length > 0) {
-    if (items.length > 0) items.push({ separator: true });
+    separate(items);
     items.push(...gitItems);
   }
   if (single) {
-    if (items.length > 0) items.push({ separator: true });
+    separate(items);
     items.push({ label: "Reveal in Finder", action: () => actions.reveal(single.path) });
   }
   return items;
+}
+
+/** Starts a new group, unless the menu is empty or a group has just started. */
+function separate(items: MenuItem[]): void {
+  const last = items[items.length - 1];
+  if (last !== undefined && !("separator" in last)) items.push({ separator: true });
 }
 
 export interface EditorMenuActions {

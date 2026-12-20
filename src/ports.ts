@@ -28,6 +28,8 @@ export interface Backend {
   saveManifest(manifest: Manifest): Promise<void>;
   readFile(path: string): Promise<FileContents>;
   writeFile(path: string, contents: string): Promise<{ modified: number | null }>;
+  /** Creates an empty file; rejects if the path already exists. */
+  createFile(path: string): Promise<void>;
   /** Modification times, `null` for files that do not exist. */
   statFiles(paths: string[]): Promise<(number | null)[]>;
   isDirectory(path: string): Promise<boolean>;
@@ -76,7 +78,8 @@ export interface Backend {
   /** Subjects of the commits a push would send. */
   gitOutgoing(folder: string): Promise<string[]>;
   /** Stops the running fetch, pull or push. */
-  gitCancel(): Promise<void>;
+  /** Stops the fetch, pull or push running in `folder`. */
+  gitCancel(folder: string): Promise<void>;
   gitLog(folder: string, query: LogQuery): Promise<GitCommit[]>;
   gitCommitChanges(folder: string, hash: string): Promise<FileChange[]>;
   gitDiffNames(folder: string, from: string, to: string): Promise<FileChange[]>;
@@ -166,6 +169,8 @@ export interface EditorPort {
   show(id: string): void;
   close(id: string): void;
   getText(id: string): string;
+  /** The first `length` characters of a tab's text: cheap however long the text is. */
+  getTextStart(id: string, length: number): string;
   getViewState(id: string): ViewState;
   setFileName(id: string, fileName: string): void;
   /** Replaces a tab's text with new contents from disk, keeping it undoable. */

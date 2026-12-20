@@ -8,7 +8,7 @@ use std::{
 
 use serde::Serialize;
 
-use super::runner::{self, DEFAULT_TIMEOUT};
+use super::runner::{self, Git};
 use crate::error::Result;
 
 /// Status lists stop here, to keep huge working trees responsive.
@@ -83,18 +83,16 @@ pub fn status(folder: &Path) -> Result<Detection> {
     };
     let root = root_as_spelled(folder, Path::new(top.trim_end()));
 
-    let output = runner::run_bytes(
-        folder,
-        &[
+    let output = Git::new(folder)
+        .args([
             "status",
             "--porcelain=v2",
             "-z",
             "--branch",
             "--untracked-files=all",
             "--ignored=matching",
-        ],
-        DEFAULT_TIMEOUT,
-    )?;
+        ])
+        .bytes()?;
     let (branch, mut files) = parse(&String::from_utf8_lossy(&output));
     let truncated = files.len() > MAX_FILES;
     files.truncate(MAX_FILES);
