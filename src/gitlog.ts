@@ -2,6 +2,7 @@
 // and its files, the filters, and the menus. It serves both the repository
 // log and the history of one file or folder; `ui/logview.ts` draws it.
 
+import { type GraphRow, layoutGraph, linearParents } from "./core/loggraph";
 import { isUnder } from "./core/repopath";
 import { basename, dirname, errorMessage } from "./core/text";
 import {
@@ -51,6 +52,8 @@ export interface LogRow {
   /** The exact time, for a tooltip. */
   when: string;
   refs: RefLabel[];
+  /** The branch tracks on this row; `null` when they cannot be drawn (filtered by text or author). */
+  graph: GraphRow | null;
 }
 
 export interface LogFileRow {
@@ -380,7 +383,8 @@ export class GitLog implements LogSession {
 
   private rebuildRows(): void {
     const now = this.deps.now();
-    this.model.rows = this.commits.map((commit) => ({
+    const graph = this.graph();
+    this.model.rows = this.commits.map((commit, index) => ({
       hash: commit.hash,
       shortHash: shortHash(commit.hash),
       subject: commit.subject || "(no message)",
@@ -388,7 +392,19 @@ export class GitLog implements LogSession {
       age: relativeTime(commit.date, now),
       when: new Date(commit.date * 1000).toLocaleString(),
       refs: describeRefs(commit.refs, this.remotes),
+      graph: graph?.[index] ?? null,
     }));
+  }
+
+  /**
+   * The branch tracks of the commits loaded. Filtering by text or author
+   * leaves gaps Git does not bridge, so there are none then. A file's history
+   * is followed across renames as one line; elsewhere the parents tell.
+   */
+  private graph(): GraphRow[] | null {
+    const { text, author } = this.model.filter;
+    if (text.trim() !== "" || author.trim() !== "") return null;
+    return layoutGraph(this.options.scope === "file" ? linearParents(this.commits) : this.commits);
   }
 
   private fileRow(commit: GitCommit, change: FileChange): LogFileRow {

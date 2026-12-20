@@ -6,6 +6,7 @@
 // Enter work the same and ← goes back). Esc clears a search field, otherwise
 // closes. Right-click for the menus.
 
+import type { GraphRow } from "../core/loggraph";
 import type { LogFileRow, LogModel, LogRow, LogSession } from "../gitlog";
 import type { ContextMenuPort } from "../ports";
 import { button, element, spacer } from "./diffview";
@@ -137,6 +138,7 @@ export function showLog(
       who.textContent = row.author;
       const when = element("span", "log-age");
       when.textContent = row.age;
+      if (row.graph !== null) element_.append(graphElement(row.graph));
       element_.append(subject, who, when);
       return element_;
     }
@@ -364,6 +366,54 @@ export function showLog(
     render();
     list.focus();
   });
+}
+
+const SVG = "http://www.w3.org/2000/svg";
+/** Width of one track's column and height of a row, in pixels (rows are 24px high). */
+const LANE_WIDTH = 14;
+const ROW_HEIGHT = 24;
+const DOT_RADIUS = 4;
+/** Track colors repeat after this many. */
+const TRACK_COLORS = 8;
+
+/** One row's share of the branch tracks: the lines crossing it and the commit's dot. */
+export function graphElement(row: GraphRow): SVGSVGElement {
+  const svg = document.createElementNS(SVG, "svg");
+  const width = row.width * LANE_WIDTH;
+  svg.classList.add("log-graph");
+  svg.setAttribute("width", String(width));
+  svg.setAttribute("height", String(ROW_HEIGHT));
+  svg.setAttribute("viewBox", `0 0 ${width} ${ROW_HEIGHT}`);
+  svg.setAttribute("aria-hidden", "true");
+  const x = (column: number) => column * LANE_WIDTH + LANE_WIDTH / 2;
+  const middle = ROW_HEIGHT / 2;
+  for (const line of row.lines) {
+    const [x1, y1, x2, y2] =
+      line.kind === "through"
+        ? [x(line.from), 0, x(line.to), ROW_HEIGHT]
+        : line.kind === "in"
+          ? [x(line.from), 0, x(line.to), middle]
+          : [x(line.from), middle, x(line.to), ROW_HEIGHT];
+    const path = document.createElementNS(SVG, "path");
+    // A change of column bends smoothly, as a vertical-tangent curve.
+    const bend = (y2 - y1) / 2;
+    path.setAttribute(
+      "d",
+      x1 === x2
+        ? `M${x1} ${y1}V${y2}`
+        : `M${x1} ${y1}C${x1} ${y1 + bend} ${x2} ${y2 - bend} ${x2} ${y2}`,
+    );
+    path.classList.add("log-track", `log-track-${line.color % TRACK_COLORS}`);
+    svg.append(path);
+  }
+  const dot = document.createElementNS(SVG, "circle");
+  dot.setAttribute("cx", String(x(row.column)));
+  dot.setAttribute("cy", String(middle));
+  dot.setAttribute("r", String(DOT_RADIUS));
+  dot.classList.add("log-dot", `log-track-${row.color % TRACK_COLORS}`);
+  if (row.merge) dot.classList.add("log-dot-merge");
+  svg.append(dot);
+  return svg;
 }
 
 function input(placeholder: string, title: string): HTMLInputElement {

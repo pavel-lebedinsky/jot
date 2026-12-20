@@ -409,7 +409,9 @@ What shipped differs from the plan above in these ways:
 
 - **Log**: its own full-width view over the editor (a table of commits, with the selected
   commit's files and message below), opened by Show Log…, Show File History… and the context
-  menus' history entries. It is not a bottom or sidebar panel, and there is no branch graph.
+  menus' history entries. It is not a bottom or sidebar panel. Branch tracks are drawn beside
+  the commits (one SVG per row, laid out in `core/loggraph.ts`), except while filtering by text
+  or author, as JetBrains does; a file's history (followed across renames) is one track.
   Rows are plain DOM, loaded 100 at a time, not virtualized.
 - **Revision tabs**: not done. "Open This Version" is replaced by Compare with Current, which
   shows the old text read-only beside the live file.

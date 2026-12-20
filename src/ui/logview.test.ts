@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { FileChange, GitCommit } from "../core/types";
 import { GitLog, type LogActions, type LogOptions } from "../gitlog";
 import { FakeBackend, FakePicker, fakeDialogs } from "../testing/fakes";
-import { showLog } from "./logview";
+import { graphElement, showLog } from "./logview";
 
 const NOW = 1_750_000_000_000;
 const hash = (n: number) => n.toString(16).padStart(40, "0");
@@ -100,6 +100,21 @@ describe("the Git log view", () => {
     expect(status()).toBe("3 commits");
   });
 
+  it("draws each row's branch tracks with its commit's dot", async () => {
+    await open();
+    const graphs = rows().map((row) => row.querySelector("svg.log-graph"));
+    expect(graphs.every((graph) => graph !== null)).toBe(true);
+    // Commit 1's parents are not listed: its track goes on down.
+    expect(graphs[0]?.querySelectorAll("circle.log-dot")).toHaveLength(1);
+    expect(graphs[0]?.getAttribute("height")).toBe("24");
+  });
+
+  it("draws no tracks while filtering", async () => {
+    await open();
+    await session.setFilter({ text: "Commit" });
+    expect(host.querySelector("svg.log-graph")).toBeNull();
+  });
+
   it("keeps the scroll position while more commits load", async () => {
     backend.gitLog.mockResolvedValueOnce(commits(1, 100)).mockResolvedValueOnce(commits(101, 5));
     await open();
@@ -188,5 +203,34 @@ describe("the Git log view", () => {
     if (!copy || !("action" in copy)) throw new Error("no Copy Hash");
     copy.action();
     await vi.waitFor(() => expect(status()).toBe("Copied the hash"));
+  });
+});
+
+describe("graphElement", () => {
+  it("draws straight and bending lines, and a ring for a merge", () => {
+    const svg = graphElement({
+      column: 0,
+      color: 9,
+      merge: true,
+      width: 2,
+      lines: [
+        { kind: "out", from: 0, to: 0, color: 9 },
+        { kind: "out", from: 0, to: 1, color: 2 },
+        { kind: "through", from: 1, to: 1, color: 3 },
+      ],
+    });
+    expect(svg.getAttribute("width")).toBe("28");
+    const paths = [...svg.querySelectorAll("path")].map((path) => [
+      path.getAttribute("d"),
+      path.getAttribute("class"),
+    ]);
+    expect(paths).toEqual([
+      ["M7 12V24", "log-track log-track-1"],
+      ["M7 12C7 18 21 18 21 24", "log-track log-track-2"],
+      ["M21 0V24", "log-track log-track-3"],
+    ]);
+    expect(svg.querySelector("circle")?.getAttribute("class")).toBe(
+      "log-dot log-track-1 log-dot-merge",
+    );
   });
 });

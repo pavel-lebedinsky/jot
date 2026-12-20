@@ -17,6 +17,15 @@
   --text-muted: #6b6b6b;
   --border: #d4d4d4;
   --accent: #2f6feb;
+  /* Branch tracks in the Git log. */
+  --track-0: #3574f0;
+  --track-1: #d9480f;
+  --track-2: #2b8a3e;
+  --track-3: #ae3ec9;
+  --track-4: #0c8599;
+  --track-5: #e67700;
+  --track-6: #c2255c;
+  --track-7: #5f3dc4;
   --mark: #f6d55c80;
   --danger: #c4314b;
   --shadow: 0 12px 32px rgb(0 0 0 / 22%);
@@ -53,6 +62,15 @@
     --text-muted: #8b919c;
     --border: #181a1f;
     --accent: #61afef;
+    /* Branch tracks in the Git log. */
+    --track-0: #61afef;
+    --track-1: #f08c5a;
+    --track-2: #8fd18a;
+    --track-3: #d58cf0;
+    --track-4: #56c8d8;
+    --track-5: #f2c14e;
+    --track-6: #f07ba0;
+    --track-7: #a99cf5;
     --mark: #e5c07b55;
     --danger: #e06c75;
     --shadow: 0 12px 32px rgb(0 0 0 / 55%);
@@ -89,6 +107,15 @@
   --text-muted: #8b919c;
   --border: #181a1f;
   --accent: #61afef;
+  /* Branch tracks in the Git log. */
+  --track-0: #61afef;
+  --track-1: #f08c5a;
+  --track-2: #8fd18a;
+  --track-3: #d58cf0;
+  --track-4: #56c8d8;
+  --track-5: #f2c14e;
+  --track-6: #f07ba0;
+  --track-7: #a99cf5;
   --mark: #e5c07b55;
   --danger: #e06c75;
   --shadow: 0 12px 32px rgb(0 0 0 / 55%);
@@ -1408,10 +1435,107 @@ mark {
   display: flex;
   align-items: center;
   gap: 12px;
-  min-height: 24px;
+  /* Exactly the height of a row of branch tracks, so they join up. */
+  height: 24px;
   padding: 0 12px;
   white-space: nowrap;
   cursor: default;
+}
+
+/* Branch tracks: one SVG per row, lines in the branch's color. */
+.log-graph {
+  flex: none;
+  align-self: stretch;
+  overflow: visible;
+}
+
+.log-track {
+  fill: none;
+  stroke-width: 2;
+}
+
+.log-dot {
+  stroke: var(--bg);
+  stroke-width: 1.5;
+}
+
+/* A merge commit: a ring instead of a dot. */
+.log-dot.log-dot-merge {
+  fill: var(--bg);
+  stroke-width: 2;
+}
+
+.log-track.log-track-0 {
+  stroke: var(--track-0);
+}
+.log-track.log-track-1 {
+  stroke: var(--track-1);
+}
+.log-track.log-track-2 {
+  stroke: var(--track-2);
+}
+.log-track.log-track-3 {
+  stroke: var(--track-3);
+}
+.log-track.log-track-4 {
+  stroke: var(--track-4);
+}
+.log-track.log-track-5 {
+  stroke: var(--track-5);
+}
+.log-track.log-track-6 {
+  stroke: var(--track-6);
+}
+.log-track.log-track-7 {
+  stroke: var(--track-7);
+}
+.log-dot.log-track-0 {
+  fill: var(--track-0);
+}
+.log-dot.log-track-1 {
+  fill: var(--track-1);
+}
+.log-dot.log-track-2 {
+  fill: var(--track-2);
+}
+.log-dot.log-track-3 {
+  fill: var(--track-3);
+}
+.log-dot.log-track-4 {
+  fill: var(--track-4);
+}
+.log-dot.log-track-5 {
+  fill: var(--track-5);
+}
+.log-dot.log-track-6 {
+  fill: var(--track-6);
+}
+.log-dot.log-track-7 {
+  fill: var(--track-7);
+}
+.log-dot.log-dot-merge.log-track-0 {
+  stroke: var(--track-0);
+}
+.log-dot.log-dot-merge.log-track-1 {
+  stroke: var(--track-1);
+}
+.log-dot.log-dot-merge.log-track-2 {
+  stroke: var(--track-2);
+}
+.log-dot.log-dot-merge.log-track-3 {
+  stroke: var(--track-3);
+}
+.log-dot.log-dot-merge.log-track-4 {
+  stroke: var(--track-4);
+}
+.log-dot.log-dot-merge.log-track-5 {
+  stroke: var(--track-5);
+}
+.log-dot.log-dot-merge.log-track-6 {
+  stroke: var(--track-6);
+}
+.log-dot.log-dot-merge.log-track-7 {
+  stroke: var(--track-7);
 }
 
 .log-row:hover {

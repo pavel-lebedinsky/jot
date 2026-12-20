@@ -232,7 +232,10 @@ In a folder inside a Git repository, Jot shows Git state (it needs `git` 2.25 or
   Merge or Rebase…. While a fetch, pull or push runs the status bar says so; click it to cancel.
 - **Git Log** (_Git → Show Log…_) opens its own view over the editor, in the manner of
   JetBrains' Git tool window. A table of commits (branch, remote and tag labels, subject,
-  author, age) fills the top, 100 more loading as you scroll. Below it, the selected commit's
+  author, age) fills the top, 100 more loading as you scroll. Colored branch tracks run down
+  its left side, showing where branches start and merge (a ring marks a merge commit); "All
+  branches" shows every branch side by side. They are left out while filtering by text or
+  author, which leaves gaps Git cannot bridge. Below it, the selected commit's
   changed files are on the left and its full message, author, date and parents on the right.
   Filter by message text, author, or branch (current, all, or any). Double-click a file for its
   diff against the commit's first parent (merge commits too). Right-click a commit for Copy
@@ -257,7 +260,7 @@ The status refreshes on start, when a file is saved and when the window gets foc
 
 The plan is in [`docs/plans/git.md`](docs/plans/git.md); how to test all of this by hand,
 with throwaway repositories from `scripts/git-fixtures.sh`, is in
-[`docs/plans/git-e2e.md`](docs/plans/git-e2e.md). Not done: a branch graph in the log,
+[`docs/plans/git-e2e.md`](docs/plans/git-e2e.md). Not done:
 read-only tabs for old versions, asking for HTTPS passwords (use a credential helper or SSH).
 
 ### Settings
@@ -381,6 +384,7 @@ src/                     Frontend (TypeScript)
     linediff.ts          Line diff (Myers), also for ignoring whitespace and aligning panes
     dircompare.ts        Describing folder comparison results
     gitstatus.ts         Git status codes to tree states, folding to folders, branch label
+    loggraph.ts          Branch tracks for the Git log: a column per commit, lines per row
     repopath.ts          Absolute paths ↔ Git's repository-relative ones (Windows too)
     changes.ts           Changed line regions against a base text, and rolling one back
     treeselection.ts     Finder-style multiple selection in the file tree

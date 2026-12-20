@@ -112,7 +112,14 @@ pub fn log(folder: &Path, query: &LogQuery) -> Result<Vec<Commit>> {
         } else {
             relative
         });
-        git = git.args(["--follow", "--name-only"]);
+        git = if Path::new(path).is_dir() {
+            // Parents rewritten to the commits listed, so the branch tracks
+            // join up. (`--follow` is for single files only.)
+            git.arg("--parents")
+        } else {
+            // A file is followed across renames: a single line of commits.
+            git.args(["--follow", "--name-only"])
+        };
     }
     // Options end here: the revision may be anything the user typed.
     if query.all {
@@ -478,6 +485,8 @@ mod tests {
         .unwrap();
 
         assert_eq!(subjects(&history), vec!["sub only", "add both"]);
+        // Parents point at the commits listed, skipping "top only".
+        assert_eq!(history[0].parents, vec![history[1].hash.clone()]);
     }
 
     #[test]

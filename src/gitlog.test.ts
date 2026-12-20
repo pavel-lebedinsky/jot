@@ -259,6 +259,18 @@ describe("GitLog", () => {
       ]);
     });
 
+    it("draws a file's history, followed across renames, as one track", async () => {
+      // Git's --follow reports real parents, which may not be listed.
+      backend.gitLog.mockResolvedValue([
+        commit(5, { parents: [hash(4)] }),
+        commit(3, { parents: [hash(2)] }),
+      ]);
+      const log = create({ scope: "file", path: "/p/src/b.ts", title: "" });
+      await log.start();
+      expect(log.model.rows.map((row) => row.graph?.width)).toEqual([1, 1]);
+      expect(log.model.rows[1]?.graph?.lines).toEqual([{ kind: "in", from: 0, to: 0, color: 0 }]);
+    });
+
     it("opens the file's change on double-click", async () => {
       const log = create({ scope: "file", path: "/p/src/b.ts", title: "" });
       await log.start();
@@ -282,6 +294,30 @@ describe("GitLog", () => {
         expect.objectContaining({ hash: hash(1) }),
         change("only.txt"),
       );
+    });
+
+    it("lays out the branch tracks of the loaded commits", async () => {
+      backend.gitLog.mockResolvedValue([
+        commit(4, { parents: [hash(3), hash(2)] }),
+        commit(3, { parents: [hash(1)] }),
+        commit(2, { parents: [hash(1)] }),
+        commit(1),
+      ]);
+      const log = create();
+      await log.start();
+      expect(log.model.rows.map((row) => row.graph?.column)).toEqual([0, 0, 1, 0]);
+      expect(log.model.rows[0]?.graph?.merge).toBe(true);
+    });
+
+    it("draws no tracks while filtering by text or author", async () => {
+      const log = create();
+      await log.start();
+      await log.setFilter({ text: "fix" });
+      expect(log.model.rows.every((row) => row.graph === null)).toBe(true);
+      await log.setFilter({ text: "", author: "Ann" });
+      expect(log.model.rows.every((row) => row.graph === null)).toBe(true);
+      await log.setFilter({ author: "" });
+      expect(log.model.rows.every((row) => row.graph !== null)).toBe(true);
     });
 
     it("confirms a copy until the next action", async () => {
