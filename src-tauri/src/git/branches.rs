@@ -285,7 +285,7 @@ mod tests {
         fs::write(dir.path().join("a.txt"), "1\n").unwrap();
         commit_all(dir.path(), "first");
         let remote = tempfile::tempdir().unwrap();
-        run(remote.path(), &["init", "-q", "--bare"]).unwrap();
+        run(remote.path(), &["init", "-q", "-b", "main", "--bare"]).unwrap();
         let url = remote.path().to_string_lossy().into_owned();
         run(dir.path(), &["remote", "add", "origin", &url]).unwrap();
         (dir, remote)
