@@ -46,6 +46,8 @@ import { BLOCK_STYLES, MarkdownBar } from "./ui/markdownbar";
 import { PreviewView } from "./ui/previewview";
 import { Sidebar } from "./ui/sidebar";
 import { Formats } from "./formats";
+import { useKeymap } from "./core/keymaps";
+import { labelShortcuts } from "./ui/shortcutlabels";
 import { StatusBar } from "./ui/statusbar";
 import { CompareView } from "./ui/compareview";
 import { TabBar } from "./ui/tabbar";
@@ -118,6 +120,11 @@ async function main(): Promise<void> {
     target: {
       applySettings(settings: Readonly<Settings>) {
         document.documentElement.dataset.theme = settings.theme;
+        const { shortcuts } = useKeymap(settings.keymap, settings.keys);
+        void backend
+          .setShortcuts(shortcuts)
+          .catch((error: unknown) => console.error("cannot set the shortcuts", error));
+        labelShortcuts(document);
         editor.applySettings(settings);
       },
     },

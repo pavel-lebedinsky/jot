@@ -43,23 +43,27 @@ export interface CommitPanelPort {
   focus(): void;
 }
 
-const VIEWS: Record<SidebarView, { title: string; label: string; icon: string }> = {
-  files: {
-    title: "Files",
-    label: "Files (⇧⌘E)",
-    icon: '<path d="M6 3h7l5 5v13H6z"/><path d="M13 3v5h5"/>',
-  },
-  search: {
-    title: "Search",
-    label: "Search (⇧⌘F)",
-    icon: '<circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5.5 5.5"/>',
-  },
-  commit: {
-    title: "Commit",
-    label: "Commit (⌘K)",
-    icon: '<circle cx="12" cy="12" r="4"/><path d="M3 12h5M16 12h5"/>',
-  },
-};
+const VIEWS: Record<SidebarView, { title: string; label: string; command: string; icon: string }> =
+  {
+    files: {
+      title: "Files",
+      label: "Files",
+      command: "show_files",
+      icon: '<path d="M6 3h7l5 5v13H6z"/><path d="M13 3v5h5"/>',
+    },
+    search: {
+      title: "Search",
+      label: "Search",
+      command: "find_in_files",
+      icon: '<circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5.5 5.5"/>',
+    },
+    commit: {
+      title: "Commit",
+      label: "Commit",
+      command: "show_commit",
+      icon: '<circle cx="12" cy="12" r="4"/><path d="M3 12h5M16 12h5"/>',
+    },
+  };
 
 export class Sidebar implements SidebarPort {
   private readonly tree: FileTree;
@@ -93,7 +97,8 @@ export class Sidebar implements SidebarPort {
 
     const header = element("div", "sidebar-header");
     const collapse = element("button", "sidebar-collapse");
-    collapse.title = "Collapse Sidebar (⌘\\)";
+    collapse.title = "Collapse Sidebar";
+    collapse.dataset.shortcut = "toggle_sidebar";
     collapse.setAttribute("aria-label", "Collapse sidebar");
     collapse.innerHTML = svg('<path d="M14 6l-6 6 6 6"/>');
     collapse.addEventListener("click", () => handlers.collapse());
@@ -241,6 +246,7 @@ function activityButton(view: SidebarView, onClick: () => void): HTMLButtonEleme
   // Static markup from VIEWS, never user data.
   created.innerHTML = svg(VIEWS[view].icon);
   created.addEventListener("click", onClick);
+  created.dataset.shortcut = VIEWS[view].command;
   return created;
 }
 

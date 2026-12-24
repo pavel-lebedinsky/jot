@@ -62,6 +62,7 @@ pub fn run() {
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_window_state::Builder::new().build())
         .manage(Lifecycle::default())
+        .manage(menu::Shortcuts::default())
         .manage(LaunchQueue::default())
         .manage(ExternalRequests::default())
         .manage(prompts::Prompts::default())
@@ -131,6 +132,7 @@ pub fn run() {
             commands::save_manifest,
             commands::save_buffer,
             commands::settings_path,
+            commands::set_shortcuts,
             commands::take_launch_paths,
             commands::reveal_in_file_manager,
             commands::new_window,

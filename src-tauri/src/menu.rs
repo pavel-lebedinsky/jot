@@ -2,6 +2,8 @@
 //! `menu-action` event carrying the item id, which is a command id in
 //! `src/commands.ts`; Quit is handled here.
 
+use std::{collections::HashMap, sync::Mutex};
+
 use tauri::{
     AppHandle, Emitter, EventTarget, Manager,
     menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu},
@@ -19,26 +21,34 @@ const CLEAR_RECENT: &str = "clear_recent";
 const OPEN_RECENT: &str = "open_recent:";
 
 pub fn build(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
-    let item = |id: &str, text: &str, accelerator: Option<&str>| {
-        MenuItem::with_id(app, id, text, true, accelerator)
+    let shortcuts = app
+        .try_state::<Shortcuts>()
+        .map(|shortcuts| shortcuts.get())
+        .unwrap_or_default();
+    // A shortcut the system cannot take must not cost the whole menu.
+    let item = |id: &str, text: &str| {
+        let keys = shortcuts.get(id).map(String::as_str);
+        MenuItem::with_id(app, id, text, true, keys)
+            .or_else(|_| MenuItem::with_id(app, id, text, true, None::<&str>))
     };
     let separator = || PredefinedMenuItem::separator(app);
-    let quit = item(QUIT, "Quit Jot", Some("CmdOrCtrl+Q"))?;
-    let settings = item("open_settings", "Settings…", Some("CmdOrCtrl+Comma"))?;
+    let quit = MenuItem::with_id(app, QUIT, "Quit Jot", true, Some("CmdOrCtrl+Q"))?;
+    let settings = item("open_settings", "Settings…")?;
+    let choose_keymap = item("choose_keymap", "Keymap…")?;
 
     let compare = Submenu::with_items(
         app,
         "Compare",
         true,
         &[
-            &item("compare_saved", "With Saved", None)?,
-            &item("compare_head", "With Last Commit (Git)", None)?,
-            &item("compare_clipboard", "With Clipboard", None)?,
-            &item("compare_file", "With File…", None)?,
-            &item("compare_branch", "With Branch…", None)?,
-            &item("compare_revision", "With Revision…", None)?,
+            &item("compare_saved", "With Saved")?,
+            &item("compare_head", "With Last Commit (Git)")?,
+            &item("compare_clipboard", "With Clipboard")?,
+            &item("compare_file", "With File…")?,
+            &item("compare_branch", "With Branch…")?,
+            &item("compare_revision", "With Revision…")?,
             &separator()?,
-            &item("resolve_conflicts", "Resolve Git Conflicts…", None)?,
+            &item("resolve_conflicts", "Resolve Git Conflicts…")?,
         ],
     )?;
 
@@ -47,21 +57,21 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
         "Git",
         true,
         &[
-            &item("show_commit", "Commit…", Some("CmdOrCtrl+K"))?,
-            &item("show_branches", "Branches…", Some("CmdOrCtrl+Alt+B"))?,
+            &item("show_commit", "Commit…")?,
+            &item("show_branches", "Branches…")?,
             &separator()?,
-            &item("git_fetch", "Fetch", None)?,
-            &item("git_pull", "Pull", None)?,
-            &item("git_push", "Push…", None)?,
-            &item("git_cancel", "Cancel Fetch, Pull or Push", None)?,
+            &item("git_fetch", "Fetch")?,
+            &item("git_pull", "Pull")?,
+            &item("git_push", "Push…")?,
+            &item("git_cancel", "Cancel Fetch, Pull or Push")?,
             &separator()?,
-            &item("git_stash", "Stash Changes…", None)?,
-            &item("git_unstash", "Unstash Changes…", None)?,
-            &item("git_abort", "Abort Merge or Rebase…", None)?,
+            &item("git_stash", "Stash Changes…")?,
+            &item("git_unstash", "Unstash Changes…")?,
+            &item("git_abort", "Abort Merge or Rebase…")?,
             &separator()?,
-            &item("git_log", "Show Log…", None)?,
-            &item("file_history", "Show File History…", None)?,
-            &item("toggle_blame", "Toggle Blame (Annotate)", None)?,
+            &item("git_log", "Show Log…")?,
+            &item("file_history", "Show File History…")?,
+            &item("toggle_blame", "Toggle Blame (Annotate)")?,
         ],
     )?;
 
@@ -72,32 +82,28 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
         "File",
         true,
         &[
-            &item("new_tab", "New Tab", Some("CmdOrCtrl+N"))?,
-            &item("new_window", "New Window", Some("CmdOrCtrl+Shift+N"))?,
-            &item("open", "Open…", Some("CmdOrCtrl+O"))?,
-            &item("open_folder", "Open Folder…", Some("CmdOrCtrl+Shift+O"))?,
+            &item("new_tab", "New Tab")?,
+            &item("new_window", "New Window")?,
+            &item("open", "Open…")?,
+            &item("open_folder", "Open Folder…")?,
             &recent,
-            &item("close_folder", "Close Folder", None)?,
+            &item("close_folder", "Close Folder")?,
             &separator()?,
-            &item("save", "Save", Some("CmdOrCtrl+S"))?,
-            &item("save_as", "Save As…", Some("CmdOrCtrl+Shift+S"))?,
-            &item("save_all", "Save All", Some("CmdOrCtrl+Alt+S"))?,
+            &item("save", "Save")?,
+            &item("save_as", "Save As…")?,
+            &item("save_all", "Save All")?,
             &separator()?,
-            &item("reopen_with_encoding", "Reopen with Encoding…", None)?,
-            &item("save_with_encoding", "Save with Encoding…", None)?,
-            &item("toggle_hex", "Toggle Hex Editor", None)?,
+            &item("reopen_with_encoding", "Reopen with Encoding…")?,
+            &item("save_with_encoding", "Save with Encoding…")?,
+            &item("toggle_hex", "Toggle Hex Editor")?,
             &separator()?,
             &compare,
             &separator()?,
-            &item("reveal_file", "Reveal in Finder", None)?,
+            &item("reveal_file", "Reveal in Finder")?,
             &separator()?,
-            &item("close_tab", "Close Tab", Some("CmdOrCtrl+W"))?,
-            &item("close_window", "Close Window", Some("CmdOrCtrl+Shift+W"))?,
-            &item(
-                "reopen_closed_window",
-                "Reopen Closed Window",
-                Some("CmdOrCtrl+Shift+T"),
-            )?,
+            &item("close_tab", "Close Tab")?,
+            &item("close_window", "Close Window")?,
+            &item("reopen_closed_window", "Reopen Closed Window")?,
         ],
     )?;
     // Elsewhere Settings and Quit live in the File menu; on macOS, in the app menu.
@@ -105,6 +111,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     {
         file.append(&separator()?)?;
         file.append(&settings)?;
+        file.append(&choose_keymap)?;
         file.append(&quit)?;
     }
 
@@ -114,16 +121,16 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
         "Edit",
         true,
         &[
-            &item("undo", "Undo", Some("CmdOrCtrl+Z"))?,
-            &item("redo", "Redo", Some("CmdOrCtrl+Shift+Z"))?,
+            &item("undo", "Undo")?,
+            &item("redo", "Redo")?,
             &separator()?,
             &PredefinedMenuItem::cut(app, None)?,
             &PredefinedMenuItem::copy(app, None)?,
             &PredefinedMenuItem::paste(app, None)?,
             &PredefinedMenuItem::select_all(app, None)?,
             &separator()?,
-            &item("find", "Find…", Some("CmdOrCtrl+F"))?,
-            &item("find_in_files", "Find in Files…", Some("CmdOrCtrl+Shift+F"))?,
+            &item("find", "Find…")?,
+            &item("find_in_files", "Find in Files…")?,
         ],
     )?;
 
@@ -132,13 +139,13 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
         "Go",
         true,
         &[
-            &item("quick_open", "Go to File…", Some("CmdOrCtrl+P"))?,
-            &item("go_to_line", "Go to Line…", Some("CmdOrCtrl+L"))?,
-            &item("next_change", "Next Change", Some("CmdOrCtrl+Alt+Down"))?,
-            &item("prev_change", "Previous Change", Some("CmdOrCtrl+Alt+Up"))?,
+            &item("quick_open", "Go to File…")?,
+            &item("go_to_line", "Go to Line…")?,
+            &item("next_change", "Next Change")?,
+            &item("prev_change", "Previous Change")?,
             &separator()?,
-            &item("next_tab", "Next Tab", Some("Ctrl+Tab"))?,
-            &item("prev_tab", "Previous Tab", Some("Ctrl+Shift+Tab"))?,
+            &item("next_tab", "Next Tab")?,
+            &item("prev_tab", "Previous Tab")?,
         ],
     )?;
 
@@ -147,36 +154,20 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
         "View",
         true,
         &[
-            &item(
-                "command_palette",
-                "Command Palette…",
-                Some("CmdOrCtrl+Shift+P"),
-            )?,
+            &item("command_palette", "Command Palette…")?,
             &separator()?,
-            &item(
-                "toggle_sidebar",
-                "Toggle Sidebar",
-                Some("CmdOrCtrl+Backslash"),
-            )?,
-            &item("show_files", "Show Files", Some("CmdOrCtrl+Shift+E"))?,
-            &item("toggle_word_wrap", "Toggle Word Wrap", Some("Alt+Z"))?,
-            &item("toggle_minimap", "Toggle Minimap", None)?,
+            &item("toggle_sidebar", "Toggle Sidebar")?,
+            &item("show_files", "Show Files")?,
+            &item("toggle_word_wrap", "Toggle Word Wrap")?,
+            &item("toggle_minimap", "Toggle Minimap")?,
             &separator()?,
-            &item("markdown_source", "Markdown Source", None)?,
-            &item(
-                "markdown_live",
-                "Markdown Live Editing",
-                Some("CmdOrCtrl+Alt+V"),
-            )?,
-            &item(
-                "markdown_preview",
-                "Markdown Preview",
-                Some("CmdOrCtrl+Shift+V"),
-            )?,
+            &item("markdown_source", "Markdown Source")?,
+            &item("markdown_live", "Markdown Live Editing")?,
+            &item("markdown_preview", "Markdown Preview")?,
             &separator()?,
-            &item("zoom_in", "Zoom In", Some("CmdOrCtrl+Equal"))?,
-            &item("zoom_out", "Zoom Out", Some("CmdOrCtrl+Minus"))?,
-            &item("zoom_reset", "Actual Size", Some("CmdOrCtrl+0"))?,
+            &item("zoom_in", "Zoom In")?,
+            &item("zoom_out", "Zoom Out")?,
+            &item("zoom_reset", "Actual Size")?,
             &separator()?,
             &PredefinedMenuItem::fullscreen(app, None)?,
         ],
@@ -205,6 +196,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
                 &PredefinedMenuItem::about(app, None, None)?,
                 &separator()?,
                 &settings,
+                &choose_keymap,
                 &separator()?,
                 &PredefinedMenuItem::services(app, None)?,
                 &separator()?,
@@ -273,7 +265,27 @@ fn recent_folder(id: &str) -> Option<std::path::PathBuf> {
         .map(std::path::PathBuf::from)
 }
 
-/// Rebuilds the menu bar, after the recent folders changed. Menus belong to
+/// The menu's shortcuts by command id, as the frontend's keymap has them.
+#[derive(Default)]
+pub struct Shortcuts(Mutex<HashMap<String, String>>);
+
+impl Shortcuts {
+    fn get(&self) -> HashMap<String, String> {
+        self.0.lock().map(|keys| keys.clone()).unwrap_or_default()
+    }
+
+    /// Whether this changed anything.
+    pub fn set(&self, shortcuts: HashMap<String, String>) -> bool {
+        let Ok(mut keys) = self.0.lock() else {
+            return false;
+        };
+        let changed = *keys != shortcuts;
+        *keys = shortcuts;
+        changed
+    }
+}
+
+/// Rebuilds the menu bar, after the recent folders or shortcuts changed. Menus belong to
 /// the main thread, and this is called from wherever a folder was opened.
 pub fn refresh(app: &AppHandle) {
     let handle = app.clone();
@@ -360,6 +372,15 @@ pub fn handle_event(app: &AppHandle, event: MenuEvent) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shortcuts_say_when_they_change() {
+        let shortcuts = Shortcuts::default();
+        let keys = HashMap::from([("save".to_owned(), "CmdOrCtrl+S".to_owned())]);
+        assert!(shortcuts.set(keys.clone()));
+        assert!(!shortcuts.set(keys.clone()));
+        assert_eq!(shortcuts.get(), keys);
+    }
 
     #[test]
     fn open_recent_ids_carry_the_folder() {

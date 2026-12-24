@@ -196,6 +196,13 @@ export class FakeBackend implements Backend {
     return Promise.resolve({ files: this.folderFiles, truncated: false });
   }
 
+  shortcuts: Readonly<Record<string, string>> = {};
+
+  setShortcuts(shortcuts: Readonly<Record<string, string>>): Promise<void> {
+    this.shortcuts = shortcuts;
+    return Promise.resolve();
+  }
+
   settingsPath(): Promise<string> {
     return Promise.resolve("/config/settings.json");
   }

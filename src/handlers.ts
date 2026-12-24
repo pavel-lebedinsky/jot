@@ -1,3 +1,4 @@
+import { KEYMAP_NAMES, KEYMAP_TITLES, type KeymapName, shortcutLabel } from "./core/keymaps";
 import type { Formats } from "./formats";
 // What each command does. Kept apart from `commands.ts` (the list of ids and
 // titles) so the list has no dependencies and the wiring is in one place.
@@ -85,7 +86,7 @@ export function createCommandHandlers(deps: HandlerDeps): CommandHandlers {
         placeholder: "Run a command",
         items: COMMANDS.filter((command) => command.id !== "command_palette").map((command) => ({
           label: command.title,
-          ...("shortcut" in command ? { detail: command.shortcut } : {}),
+          detail: shortcutLabel(command.id),
           value: command.id,
         })),
       });
@@ -122,6 +123,17 @@ export function createCommandHandlers(deps: HandlerDeps): CommandHandlers {
     zoom_in: () => markdown.zoomBy(1),
     zoom_out: () => markdown.zoomBy(-1),
     zoom_reset: () => markdown.zoomReset(),
+    choose_keymap: async () => {
+      const keymap = await deps.picker.pick<KeymapName>({
+        placeholder: "Keyboard shortcuts like",
+        items: KEYMAP_NAMES.map((name) => ({
+          label: KEYMAP_TITLES[name],
+          detail: name === preferences.settings.keymap ? "current" : "",
+          value: name,
+        })),
+      });
+      if (keymap !== null) await preferences.update((settings) => ({ ...settings, keymap }));
+    },
     open_settings: async () => {
       const path = preferences.settingsPath;
       if (path !== null) await app.openPath(path);

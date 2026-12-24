@@ -327,21 +327,40 @@ The plan is in [`docs/plans/git.md`](docs/plans/git.md); how to test all of this
 with throwaway repositories from `scripts/git-fixtures.sh`, is in
 [`docs/plans/git-e2e.md`](docs/plans/git-e2e.md).
 
+### Keyboard shortcuts
+
+**Jot → Keymap…** picks whose shortcuts to use: Jot's own, VS Code, JetBrains or Sublime Text
+(macOS defaults). The shortcuts named elsewhere in this file are Jot's own. `keys` in
+`settings.json` changes single ones; `""` removes one:
+
+```json
+"keymap": "jetbrains",
+"keys": { "toggle_minimap": "Cmd+Alt+M", "go_to_line": "Ctrl+G", "git_log": "" }
+```
+
+Command ids are those of `src/commands.ts`. A shortcut needs Cmd, Ctrl or Alt, or is a function
+key. Two-step shortcuts (such as Sublime's Cmd+K Cmd+B) are not supported: such commands keep
+Jot's keys. The presets also set a few editing keys, such as duplicating and moving lines;
+`keys` does not change those.
+
 ### Settings
 
 **Jot → Settings…** (Cmd+,) opens `settings.json` in a tab; saving it applies the changes.
 The word wrap menu command updates the same file; zoom is kept with each window instead.
 
-| Setting        | Default    | Values                                                    |
-| -------------- | ---------- | --------------------------------------------------------- |
-| `fontSize`     | `14`       | 8–40                                                      |
-| `fontFamily`   | `""`       | any CSS font family; empty uses the system monospace font |
-| `lineHeight`   | `1.5`      | 1–3                                                       |
-| `wordWrap`     | `false`    | `true` / `false`                                          |
-| `tabSize`      | `4`        | 1–16                                                      |
-| `insertSpaces` | `true`     | `true` indents with spaces, `false` with tabs             |
-| `lineNumbers`  | `true`     | `true` / `false`                                          |
-| `theme`        | `"system"` | `"system"`, `"light"` or `"dark"`                         |
+| Setting        | Default     | Values                                                    |
+| -------------- | ----------- | --------------------------------------------------------- |
+| `fontSize`     | `14`        | 8–40                                                      |
+| `fontFamily`   | `""`        | any CSS font family; empty uses the system monospace font |
+| `lineHeight`   | `1.5`       | 1–3                                                       |
+| `wordWrap`     | `false`     | `true` / `false`                                          |
+| `tabSize`      | `4`         | 1–16                                                      |
+| `insertSpaces` | `true`      | `true` indents with spaces, `false` with tabs             |
+| `lineNumbers`  | `true`      | `true` / `false`                                          |
+| `theme`        | `"system"`  | `"system"`, `"light"` or `"dark"`                         |
+| `minimap`      | `true`      | `true` / `false`                                          |
+| `keymap`       | `"default"` | `"default"`, `"vscode"`, `"jetbrains"` or `"sublime"`     |
+| `keys`         | `{}`        | your own shortcuts: command to keys                       |
 
 Invalid values are reported and replaced by their defaults. If the file is not valid JSON, the
 previous settings stay in effect and menu commands will not overwrite it until it is fixed.

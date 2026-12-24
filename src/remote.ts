@@ -147,7 +147,7 @@ export class Remote {
   private report(message: string): void {
     if (hasConflicts(message)) {
       void this.deps.dialogs.showInfo(
-        "There are conflicts. Resolve them in the Commit panel (⌘K), then commit to finish; or use Git: Abort Merge or Rebase.",
+        "There are conflicts. Resolve them in the Commit panel, then commit to finish; or use Git: Abort Merge or Rebase.",
       );
     } else {
       void this.deps.dialogs.showError(message);

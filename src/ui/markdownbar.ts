@@ -72,8 +72,8 @@ const LIST: [ListAction, string, string][] = [
 
 const MODES: [MarkdownMode, string][] = [
   ["source", "Source: the Markdown text"],
-  ["live", "Live: edit with formatting shown (⌥⌘V)"],
-  ["preview", "Preview: the rendered page (⇧⌘V)"],
+  ["live", "Live: edit with formatting shown"],
+  ["preview", "Preview: the rendered page"],
 ];
 
 export class MarkdownBar implements MarkdownBarPort {
@@ -100,6 +100,7 @@ export class MarkdownBar implements MarkdownBarPort {
     for (const [mode, title] of MODES) {
       const element = button(title, () => handlers.onMode(mode));
       element.dataset.mode = mode;
+      element.dataset.shortcut = `markdown_${mode}`;
       element.append(icon(ICONS[mode]));
       this.modes.set(mode, element);
       group.append(element);
@@ -121,11 +122,14 @@ export class MarkdownBar implements MarkdownBarPort {
 
     const zoom = document.createElement("div");
     zoom.className = "markdown-zoom";
-    this.percent = button("Actual size (⌘0)", () => handlers.onZoomReset());
+    this.percent = button("Actual size", () => handlers.onZoomReset());
+    this.percent.dataset.shortcut = "zoom_reset";
     this.percent.className = "markdown-percent";
-    const out = button("Zoom out (⌘−)", () => handlers.onZoom(-1));
+    const out = button("Zoom out", () => handlers.onZoom(-1));
+    out.dataset.shortcut = "zoom_out";
     out.append(icon(GLYPHS.minus));
-    const into = button("Zoom in (⌘=)", () => handlers.onZoom(1));
+    const into = button("Zoom in", () => handlers.onZoom(1));
+    into.dataset.shortcut = "zoom_in";
     into.append(icon(GLYPHS.plus));
     zoom.append(out, this.percent, into);
 

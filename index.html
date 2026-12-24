@@ -20,9 +20,15 @@
         </div>
         <div id="empty" hidden>
           <p class="empty-title">No file is open</p>
-          <button type="button" data-command="quick_open">Go to File… <kbd>⌘P</kbd></button>
-          <button type="button" data-command="open">Open File… <kbd>⌘O</kbd></button>
-          <button type="button" data-command="new_tab">New Tab <kbd>⌘N</kbd></button>
+          <button type="button" data-command="quick_open">
+            Go to File… <kbd data-shortcut-text="quick_open"></kbd>
+          </button>
+          <button type="button" data-command="open">
+            Open File… <kbd data-shortcut-text="open"></kbd>
+          </button>
+          <button type="button" data-command="new_tab">
+            New Tab <kbd data-shortcut-text="new_tab"></kbd>
+          </button>
           <p class="empty-note">Or pick a file in the sidebar.</p>
         </div>
         <section id="compare" aria-label="Compare" hidden></section>

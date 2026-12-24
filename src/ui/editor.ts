@@ -3,12 +3,7 @@
 // switching tabs, and remembers its scroll position separately because
 // scrolling belongs to the view, not the state.
 
-import {
-  autocompletion,
-  closeBrackets,
-  closeBracketsKeymap,
-  completionKeymap,
-} from "@codemirror/autocomplete";
+import { autocompletion, closeBrackets } from "@codemirror/autocomplete";
 import {
   defaultKeymap,
   history,
@@ -22,7 +17,6 @@ import {
   bracketMatching,
   defaultHighlightStyle,
   foldGutter,
-  foldKeymap,
   indentOnInput,
   indentUnit,
   LanguageDescription,
@@ -66,6 +60,7 @@ import { liveMarkdown, type LiveOptions } from "./livemarkdown";
 import { minimap } from "./minimap";
 import { findAndReplace } from "./searchpanel";
 import { type HexTarget, HexView } from "./hexview";
+import { editorKeys } from "./editorkeys";
 import { editingView } from "./livetable";
 import {
   editList,
@@ -140,17 +135,6 @@ const layout = EditorView.theme({
   },
 });
 
-// Cmd+L is "Go to Line" in the menu; CodeMirror would select the line instead.
-const keys = keymap.of([
-  ...closeBracketsKeymap,
-  ...defaultKeymap.filter((binding) => binding.key !== "Mod-l"),
-  ...searchKeymap,
-  ...historyKeymap,
-  ...foldKeymap,
-  ...completionKeymap,
-  indentWithTab,
-]);
-
 /** Everything except the settings-dependent parts, which live in compartments. */
 const essentials: Extension = [
   highlightSpecialChars(),
@@ -168,7 +152,6 @@ const essentials: Extension = [
   highlightActiveLine(),
   highlightSelectionMatches(),
   findAndReplace(),
-  keys,
   layout,
 ];
 
@@ -187,6 +170,7 @@ export class EditorHost implements EditorPort, SettingsTarget {
   private readonly indentation = new Compartment();
   private readonly blame = new Compartment();
   private readonly live = new Compartment();
+  private readonly keys = new Compartment();
   private zoomSteps = 0;
   private blameOn = false;
   private readonly hex: HexView;
@@ -243,6 +227,7 @@ export class EditorHost implements EditorPort, SettingsTarget {
       this.wrapping.reconfigure(this.wrappingExtension()),
       this.minimap.reconfigure(this.minimapExtension()),
       this.indentation.reconfigure(this.indentationExtension()),
+      this.keys.reconfigure(this.keysExtension()),
     ]);
     this.view.requestMeasure();
     if (this.activeId !== null) this.callbacks.onViewChanged(this.activeId);
@@ -312,6 +297,10 @@ export class EditorHost implements EditorPort, SettingsTarget {
 
   private minimapExtension(): Extension {
     return this.settings.minimap ? minimap() : [];
+  }
+
+  private keysExtension(): Extension {
+    return editorKeys(this.settings.keymap, this.settings.keys);
   }
 
   private wrappingExtension(): Extension {
@@ -686,6 +675,7 @@ export class EditorHost implements EditorPort, SettingsTarget {
   private extensionsFor(id: string): Extension[] {
     return [
       essentials,
+      this.keys.of(this.keysExtension()),
       this.gutters.of(this.guttersExtension()),
       changeMarkers({ showDiff: () => this.callbacks.onShowChanges() }),
       this.blame.of(this.blameExtension(id)),

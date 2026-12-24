@@ -1,6 +1,8 @@
 // User settings, stored as JSON in the app's config folder and editable in
 // Jot itself (Settings… opens the file in a tab).
 
+import { KEYMAP_NAMES, type KeymapName, resolveKeymap } from "./keymaps";
+
 export type ThemeSetting = "system" | "light" | "dark";
 
 export interface Settings {
@@ -17,6 +19,10 @@ export interface Settings {
   /** A small picture of the whole file beside the editor. */
   minimap: boolean;
   theme: ThemeSetting;
+  /** The preset of keyboard shortcuts. */
+  keymap: KeymapName;
+  /** The user's own shortcuts on top of it: command id to keys. */
+  keys: Readonly<Record<string, string>>;
 }
 
 export const DEFAULT_SETTINGS: Readonly<Settings> = {
@@ -29,6 +35,8 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = {
   lineNumbers: true,
   minimap: true,
   theme: "system",
+  keymap: "default",
+  keys: {},
 };
 
 export const FONT_SIZE_LIMITS = { min: 8, max: 40 } as const;
@@ -62,6 +70,18 @@ const VALIDATORS: { [K in keyof Settings]: [Validator<K>, string] } = {
     (value: unknown): value is ThemeSetting =>
       value === "system" || value === "light" || value === "dark",
     '"system", "light" or "dark"',
+  ],
+  keymap: [
+    (value: unknown): value is KeymapName => KEYMAP_NAMES.includes(value as KeymapName),
+    KEYMAP_NAMES.map((name) => `"${name}"`).join(", "),
+  ],
+  keys: [
+    (value: unknown): value is Record<string, string> =>
+      typeof value === "object" &&
+      value !== null &&
+      !Array.isArray(value) &&
+      Object.values(value).every(isString),
+    'an object such as {"save": "Cmd+S"}',
   ],
 };
 
@@ -100,6 +120,7 @@ export function parseSettings(text: string): ParsedSettings {
       );
     }
   }
+  warnings.push(...resolveKeymap(settings.keymap, settings.keys).warnings);
   return { ok: true, settings, warnings };
 }
 

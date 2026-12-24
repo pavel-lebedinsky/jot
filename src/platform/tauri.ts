@@ -41,6 +41,7 @@ export const tauriBackend: Backend = {
   listFiles: (root) => invoke<FileList>("list_files", { root }),
   searchFiles: (root, query: SearchQuery) => invoke<SearchResults>("search_files", { root, query }),
   settingsPath: () => invoke<string>("settings_path"),
+  setShortcuts: (shortcuts) => invoke("set_shortcuts", { shortcuts }),
   takeLaunchPaths: () => invoke<string[]>("take_launch_paths"),
   revealInFileManager: (path) => invoke("reveal_in_file_manager", { path }),
   windowFlushed: () => invoke("window_flushed"),

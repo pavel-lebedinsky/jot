@@ -44,6 +44,8 @@ export interface Backend {
   listFiles(root: string): Promise<FileList>;
   searchFiles(root: string, query: SearchQuery): Promise<SearchResults>;
   settingsPath(): Promise<string>;
+  /** Gives the menu its shortcuts, by command id. */
+  setShortcuts(shortcuts: Readonly<Record<string, string>>): Promise<void>;
   takeLaunchPaths(): Promise<string[]>;
   revealInFileManager(path: string): Promise<void>;
   /** Tells the backend this window saved its session after a close or quit request. */

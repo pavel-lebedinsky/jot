@@ -474,3 +474,15 @@ pub fn finish_external_request(
 ) {
     requests.finish(window.label(), id, ok);
 }
+
+/// Gives the menu bar the shortcuts of the keymap in use.
+#[tauri::command]
+pub fn set_shortcuts(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, crate::menu::Shortcuts>,
+    shortcuts: std::collections::HashMap<String, String>,
+) {
+    if state.set(shortcuts) {
+        crate::menu::refresh(&app);
+    }
+}
