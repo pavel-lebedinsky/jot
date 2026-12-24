@@ -19,6 +19,7 @@ export interface TreeMenuActions {
   compareWithActiveTab(path: string): void;
   reveal(path: string): void;
   newFile(dir: string): void;
+  newFolder(dir: string): void;
 }
 
 /** The file tree's menu for the selected rows (in the order they were selected). */
@@ -36,7 +37,11 @@ export function treeMenu(
   if (single) {
     // Inside a folder, or beside a file.
     const dir = single.isDir ? single.path : dirname(single.path);
-    items.push({ label: "New File…", action: () => actions.newFile(dir) }, { separator: true });
+    items.push(
+      { label: "New File…", action: () => actions.newFile(dir) },
+      { label: "New Folder…", action: () => actions.newFolder(dir) },
+      { separator: true },
+    );
   }
   const comparable = selection.length === 2 || selection.length === 3;
 

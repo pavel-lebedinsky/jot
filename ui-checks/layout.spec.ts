@@ -154,3 +154,18 @@ test("the outline follows the file and the cursor, and jumps", async ({ page }) 
   await expect(rows.locator(".outline-name")).toHaveText(["One", "Two more words"]);
   expect(errors).toEqual([]);
 });
+
+test("New File and New Folder are in the Files view's header", async ({ page }) => {
+  const errors = await open(page, { theme: "light", folder: true, tabs: [TABS.text] });
+  await page.locator("[aria-label='Files']").click();
+  for (const name of ["New File", "New Folder"]) {
+    await page.getByRole("button", { name, exact: true }).click();
+    await expect(
+      page.getByPlaceholder(`${name.replace("New F", "New f")} name (in p)`),
+    ).toBeVisible();
+    await page.keyboard.press("Escape");
+  }
+  await page.locator("[aria-label='Search']").click();
+  await expect(page.locator(".sidebar-create").first()).toBeHidden();
+  expect(errors).toEqual([]);
+});

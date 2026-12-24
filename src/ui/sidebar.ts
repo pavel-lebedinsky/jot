@@ -5,7 +5,7 @@
 // resize it (double-click resets it, dragging it very narrow collapses it).
 
 import { SIDEBAR, collapsesAt } from "../core/layout";
-import { basename, errorMessage } from "../core/text";
+import { basename, errorMessage, dirname } from "../core/text";
 import type { DirEntry, SearchQuery, SearchResults, SidebarView } from "../core/types";
 import type { OutlineState } from "../ports";
 import { OutlinePanel } from "./outlinepanel";
@@ -26,6 +26,8 @@ export interface SidebarHandlers {
   openFile(path: string, location?: Location): void;
   /** Right-click on the file tree, with the selected rows in selection order. */
   showContextMenu(selection: TreeItem[]): void;
+  newFile(dir: string): void;
+  newFolder(dir: string): void;
   /** A symbol in the outline was picked. */
   openSymbol(location: Location): void;
   /** The outline came into view, and needs its symbols. */
@@ -81,6 +83,8 @@ const VIEWS: Record<SidebarView, { title: string; label: string; command: string
 export class Sidebar implements SidebarPort {
   private readonly tree: FileTree;
   private readonly searchPanel: FolderSearchPanel;
+  /** New File and New Folder, shown with the files. */
+  private readonly creators: HTMLButtonElement[];
   private readonly outlinePanel: OutlinePanel;
   private readonly onOutlineOpened: () => void;
   private outlineWasShown = false;
@@ -124,9 +128,31 @@ export class Sidebar implements SidebarPort {
     collapse.setAttribute("aria-label", "Collapse sidebar");
     collapse.innerHTML = svg('<path d="M14 6l-6 6 6 6"/>');
     collapse.addEventListener("click", () => handlers.collapse());
-    header.append(this.title, collapse);
-
     this.tree = new FileTree(handlers);
+    const creator = (label: string, icon: string, create: (dir: string) => void) => {
+      const button = element("button", "sidebar-create");
+      button.title = label;
+      button.setAttribute("aria-label", label);
+      // Static markup, never user data.
+      button.innerHTML = svg(icon);
+      button.addEventListener("click", () => {
+        const dir = this.tree.targetDir();
+        if (dir !== null) create(dir);
+      });
+      return button;
+    };
+    this.creators = [
+      creator("New File", '<path d="M6 3h7l5 5v3M6 3v18h6M13 3v5h5M17 14v7M13.5 17.5h7"/>', (dir) =>
+        handlers.newFile(dir),
+      ),
+      creator("New Folder", '<path d="M12 19H3V5h6l2 2h10v4M17 14v7M13.5 17.5h7"/>', (dir) =>
+        handlers.newFolder(dir),
+      ),
+    ];
+    const actions = element("div", "sidebar-actions");
+    actions.append(...this.creators, collapse);
+    header.append(this.title, actions);
+
     this.searchPanel = new FolderSearchPanel(handlers);
     this.outlinePanel = new OutlinePanel((location) => handlers.openSymbol(location));
     this.onOutlineOpened = () => handlers.outlineOpened();
@@ -157,6 +183,10 @@ export class Sidebar implements SidebarPort {
     this.hasFolder = folder !== null;
     this.tree.setRoot(folder);
     this.renderLayout();
+  }
+
+  expand(dir: string): void {
+    void this.tree.expand(dir);
   }
 
   showReplace(): void {
@@ -198,6 +228,7 @@ export class Sidebar implements SidebarPort {
     const view = this.shownView;
     this.title.textContent = VIEWS[view].title;
     this.tree.element.hidden = view !== "files";
+    for (const button of this.creators) button.hidden = view !== "files";
     this.searchPanel.element.hidden = view !== "search";
     this.commitPanel.element.hidden = view !== "commit";
     this.outlinePanel.element.hidden = view !== "outline";
@@ -317,7 +348,12 @@ class FileTree {
     this.element.tabIndex = -1;
     this.element.addEventListener("click", (event) => {
       const path = rowPath(event);
-      if (path === null) return;
+      if (path === null) {
+        // A click on empty space lets go, so that New means the folder itself.
+        this.selection.clear();
+        this.renderSelection();
+        return;
+      }
       if (event.metaKey || event.ctrlKey) {
         this.selection.toggle(path);
       } else if (event.shiftKey) {
@@ -350,6 +386,18 @@ class FileTree {
         })),
       );
     });
+  }
+
+  /** Where something new goes: the selected folder, or beside the selected file. */
+  targetDir(): string | null {
+    const [path, ...more] = this.selection.paths;
+    if (path === undefined || more.length > 0) return this.root;
+    return this.rows.get(path) === true ? path : dirname(path);
+  }
+
+  async expand(dir: string): Promise<void> {
+    this.expanded.add(dir);
+    await this.refresh();
   }
 
   setRoot(root: string | null): void {

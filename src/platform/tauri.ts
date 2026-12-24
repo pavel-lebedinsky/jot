@@ -35,6 +35,7 @@ export const tauriBackend: Backend = {
   writeFile: (path, contents, format) =>
     invoke<{ modified: number | null }>("write_file", { path, contents, ...format }),
   createFile: (path) => invoke("create_file", { path }),
+  createDir: (path) => invoke("create_dir", { path }),
   statFiles: (paths) => invoke<(number | null)[]>("stat_files", { paths }),
   isDirectory: (path) => invoke<boolean>("is_directory", { path }),
   listDir: (path) => invoke<DirEntry[]>("list_dir", { path }),

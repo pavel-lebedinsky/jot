@@ -41,6 +41,7 @@ export interface Backend {
   ): Promise<{ modified: number | null }>;
   /** Creates an empty file; rejects if the path already exists. */
   createFile(path: string): Promise<void>;
+  createDir(path: string): Promise<void>;
   /** Modification times, `null` for files that do not exist. */
   statFiles(paths: string[]): Promise<(number | null)[]>;
   isDirectory(path: string): Promise<boolean>;

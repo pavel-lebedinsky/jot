@@ -16,6 +16,8 @@ export interface SidebarPort {
   setActivePath(path: string | null): void;
   /** Opens the replace box of the search view. */
   showReplace(): void;
+  /** Opens `dir` in the file tree and lists it anew. */
+  expand(dir: string): void;
   renderOutline(state: OutlineState): void;
   /** Whether the outline view is on screen. */
   readonly outlineShown: boolean;
@@ -51,7 +53,13 @@ export interface WorkspaceDeps {
   app: App;
   backend: Pick<
     Backend,
-    "listFiles" | "searchFiles" | "isDirectory" | "openFolder" | "closeFolder" | "createFile"
+    | "listFiles"
+    | "searchFiles"
+    | "isDirectory"
+    | "openFolder"
+    | "closeFolder"
+    | "createFile"
+    | "createDir"
   >;
   dialogs: Pick<Dialogs, "pickFolder" | "showError">;
   sidebar: SidebarPort;
@@ -100,21 +108,38 @@ export class Workspace {
 
   /** Asks for a name, creates that empty file in `dir`, and opens it. */
   async newFile(dir: string): Promise<void> {
-    const name = (await this.deps.picker.ask({ placeholder: "New file name" }))?.trim();
-    if (!name) return;
+    const path = await this.create(dir, "file", (made) => this.deps.backend.createFile(made));
+    if (path !== null) await this.deps.app.openPath(path);
+  }
+
+  /** Asks for a name and creates that folder in `dir`. */
+  async newFolder(dir: string): Promise<void> {
+    await this.create(dir, "folder", (made) => this.deps.backend.createDir(made));
+  }
+
+  /** The path made, or `null` if nothing was. */
+  private async create(
+    dir: string,
+    kind: "file" | "folder",
+    make: (path: string) => Promise<void>,
+  ): Promise<string | null> {
+    // Where it will go is said, as the box is far from the row clicked.
+    const placeholder = `New ${kind} name (in ${basename(dir)})`;
+    const name = (await this.deps.picker.ask({ placeholder }))?.trim();
+    if (!name) return null;
     if (/[\\/]/.test(name) || name === "." || name === "..") {
-      await this.deps.dialogs.showError("A file name cannot contain slashes.");
-      return;
+      await this.deps.dialogs.showError(`A ${kind} name cannot contain slashes.`);
+      return null;
     }
     const path = joinPath(dir, name);
     try {
-      await this.deps.backend.createFile(path);
+      await make(path);
     } catch (error) {
       await this.deps.dialogs.showError(errorMessage(error));
-      return;
+      return null;
     }
-    this.deps.sidebar.refresh();
-    await this.deps.app.openPath(path);
+    this.deps.sidebar.expand(dir);
+    return path;
   }
 
   /** Puts the folder away with its tabs; an empty window takes this one's place. */

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 
 import { App } from "./app";
 import {
@@ -42,11 +42,22 @@ describe("Workspace", () => {
   describe("new file", () => {
     it("creates the named empty file in the folder, refreshes the tree and opens it", async () => {
       picker.typed = ["  notes.md "];
-      sidebar.refresh = vi.fn();
       await workspace.newFile("/project/src");
       expect(backend.files.get("/project/src/notes.md")?.content).toBe("");
-      expect(sidebar.refresh).toHaveBeenCalled();
+      expect(sidebar.expandedDirs).toEqual(["/project/src"]);
       expect(app.activeTab?.path).toBe("/project/src/notes.md");
+    });
+
+    it("creates a folder, shows it and opens no tab", async () => {
+      picker.typed = ["docs", "docs"];
+      const tabs = app.openTabs.length;
+      await workspace.newFolder("/project");
+      expect(backend.dirs.has("/project/docs")).toBe(true);
+      expect(sidebar.expandedDirs).toEqual(["/project"]);
+      expect(app.openTabs).toHaveLength(tabs);
+      // A second one of the same name is refused.
+      await workspace.newFolder("/project");
+      expect(sidebar.expandedDirs).toEqual(["/project"]);
     });
 
     it("does nothing when the name is cancelled or empty", async () => {

@@ -903,9 +903,18 @@ body.dragging-tab * {
   text-transform: uppercase;
 }
 
-.sidebar-collapse {
+.sidebar-actions {
+  display: flex;
+}
+
+.sidebar-collapse,
+.sidebar-create {
   width: var(--control-height);
   padding: 0;
+}
+
+.sidebar-create[hidden] {
+  display: none;
 }
 
 /* The drag handle: a hairline that widens to a highlight on hover. */

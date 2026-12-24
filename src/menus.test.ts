@@ -19,6 +19,7 @@ const actions = () => ({
   compareWithActiveTab: vi.fn(),
   reveal: vi.fn(),
   newFile: vi.fn(),
+  newFolder: vi.fn(),
 });
 
 const file = (path: string): TreeItem => ({ path, isDir: false });
@@ -40,6 +41,7 @@ describe("treeMenu", () => {
     const items = treeMenu([file("/p/a.txt")], a, true);
     expect(labels(items)).toEqual([
       "New File…",
+      "New Folder…",
       "—",
       "Open",
       "Compare with Clipboard",
@@ -58,6 +60,8 @@ describe("treeMenu", () => {
     run(treeMenu([file("/p/src/a.txt")], a, false), "New File…");
     expect(a.newFile).toHaveBeenLastCalledWith("/p/src");
     expect(labels(treeMenu([file("/p/a"), file("/p/b")], a, false))).not.toContain("New File…");
+    run(treeMenu([file("/p/src/a.txt")], a, false), "New Folder…");
+    expect(a.newFolder).toHaveBeenLastCalledWith("/p/src");
   });
 
   it("leaves out Compare with Active Tab when there is nothing to compare with", () => {
@@ -93,6 +97,7 @@ describe("treeMenu", () => {
   it("offers only Reveal for one folder", () => {
     expect(labels(treeMenu([folder("/x")], actions(), true))).toEqual([
       "New File…",
+      "New Folder…",
       "—",
       "Reveal in Finder",
     ]);
@@ -297,6 +302,7 @@ describe("Git entries", () => {
       });
       expect(labels(items)).toEqual([
         "New File…",
+        "New Folder…",
         "—",
         "Open",
         "Compare with Clipboard",
@@ -320,6 +326,7 @@ describe("Git entries", () => {
       });
       expect(labels(items)).toEqual([
         "New File…",
+        "New Folder…",
         "—",
         "Open",
         "Compare with Clipboard",
@@ -335,6 +342,7 @@ describe("Git entries", () => {
       });
       expect(labels(items)).toEqual([
         "New File…",
+        "New Folder…",
         "—",
         "Show Folder History",
         "—",

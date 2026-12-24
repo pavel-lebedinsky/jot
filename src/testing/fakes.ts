@@ -175,6 +175,14 @@ export class FakeBackend implements Backend {
     return Promise.resolve({ modified: this.clock });
   }
 
+  createDir(path: string): Promise<void> {
+    if (this.dirs.has(path) || this.files.has(path)) {
+      return Promise.reject(new Error(`${path}: already exists`));
+    }
+    this.dirs.add(path);
+    return Promise.resolve();
+  }
+
   createFile(path: string): Promise<void> {
     if (this.files.has(path) || this.dirs.has(path)) {
       return Promise.reject(new Error(`${path}: already exists`));
@@ -370,6 +378,10 @@ export class FakeSidebar implements SidebarPort {
   replaceShown = 0;
   outlineShown = false;
   renderOutline(): void {}
+  readonly expandedDirs: string[] = [];
+  expand(dir: string): void {
+    this.expandedDirs.push(dir);
+  }
   showReplace(): void {
     this.replaceShown += 1;
   }

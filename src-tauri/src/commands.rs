@@ -81,6 +81,11 @@ pub async fn write_file(
 
 /// Creates an empty file; fails if something with that name already exists.
 #[tauri::command]
+pub async fn create_dir(path: PathBuf) -> Result<()> {
+    blocking(move || files::create_dir(&path)).await
+}
+
+#[tauri::command]
 pub async fn create_file(path: PathBuf) -> Result<()> {
     blocking(move || files::create_new(&path)).await
 }

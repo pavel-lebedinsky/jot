@@ -266,6 +266,8 @@ async function main(): Promise<void> {
       replaceAll: (request) => replace.all(request),
       openFile: (path, location) => void app.openPath(path, location),
       openSymbol: (location) => outline.open(location),
+      newFile: (dir) => void workspace.newFile(dir),
+      newFolder: (dir) => void workspace.newFolder(dir),
       // Later, as the sidebar says so while it is still being set up.
       outlineOpened: () => queueMicrotask(() => outline.refresh()),
       showContextMenu: (selection) =>
@@ -284,6 +286,7 @@ async function main(): Promise<void> {
               compareWithActiveTab: (path) => void compare.fileWithActiveTab(path),
               reveal: (path) => void backend.revealInFileManager(path),
               newFile: (dir) => void workspace.newFile(dir),
+              newFolder: (dir) => void workspace.newFolder(dir),
             },
             app.activeTab !== null,
             {

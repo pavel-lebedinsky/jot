@@ -106,6 +106,12 @@ fn modified_ms(meta: &fs::Metadata) -> Option<u64> {
 ///
 /// Existing permissions are kept, and writing through a symlink updates the
 /// file it points to instead of replacing the link.
+/// Creates the folder `path`, whose parent must exist.
+pub fn create_dir(path: &Path) -> Result<()> {
+    fs::create_dir(path).at(path)?;
+    Ok(())
+}
+
 /// Creates an empty file at `path`, never replacing an existing one.
 pub fn create_new(path: &Path) -> Result<()> {
     fs::OpenOptions::new()
@@ -156,6 +162,15 @@ fn resolve_write_target(path: &Path) -> Result<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn creates_a_folder_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("new");
+        create_dir(&path).unwrap();
+        assert!(path.is_dir());
+        assert!(create_dir(&path).is_err());
+    }
 
     #[test]
     fn reads_utf8_text() {
