@@ -24,6 +24,8 @@ export interface FileVersion {
 }
 
 export interface TabRecord extends ViewState {
+  /** Set when a Markdown tab is shown formatted. */
+  markdownMode?: "live" | "preview" | null;
   id: string;
   path: string | null;
   dirty: boolean;
@@ -41,6 +43,10 @@ export interface WorkspaceState {
   sidebarView: SidebarView;
   /** Sidebar width in pixels; `null` uses the default. */
   sidebarWidth: number | null;
+  /** This window's zoom of the editor's text, in font-size steps. */
+  zoom: number;
+  /** This window's zoom of formatted Markdown, in steps of 10%. */
+  markdownZoom: number;
 }
 
 export const DEFAULT_WORKSPACE: WorkspaceState = {
@@ -48,6 +54,8 @@ export const DEFAULT_WORKSPACE: WorkspaceState = {
   sidebarVisible: false,
   sidebarView: "files",
   sidebarWidth: null,
+  zoom: 0,
+  markdownZoom: 0,
 };
 
 export interface Manifest {
@@ -58,6 +66,7 @@ export interface Manifest {
 }
 
 export interface RestoredTab extends ViewState {
+  markdownMode?: "live" | "preview" | null;
   version?: FileVersion | null;
   id: string;
   path: string | null;

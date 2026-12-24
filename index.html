@@ -13,7 +13,11 @@
       <div id="sash" hidden></div>
       <div id="main">
         <nav id="tabs" aria-label="Open files"></nav>
-        <main id="editor"></main>
+        <div id="markdownbar" hidden></div>
+        <div id="document">
+          <main id="editor"></main>
+          <article id="preview" aria-label="Markdown preview" hidden></article>
+        </div>
         <div id="empty" hidden>
           <p class="empty-title">No file is open</p>
           <button type="button" data-command="quick_open">Go to File… <kbd>⌘P</kbd></button>

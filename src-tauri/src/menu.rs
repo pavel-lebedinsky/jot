@@ -157,6 +157,18 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
             &item("show_files", "Show Files", Some("CmdOrCtrl+Shift+E"))?,
             &item("toggle_word_wrap", "Toggle Word Wrap", Some("Alt+Z"))?,
             &separator()?,
+            &item("markdown_source", "Markdown Source", None)?,
+            &item(
+                "markdown_live",
+                "Markdown Live Editing",
+                Some("CmdOrCtrl+Alt+V"),
+            )?,
+            &item(
+                "markdown_preview",
+                "Markdown Preview",
+                Some("CmdOrCtrl+Shift+V"),
+            )?,
+            &separator()?,
             &item("zoom_in", "Zoom In", Some("CmdOrCtrl+Equal"))?,
             &item("zoom_out", "Zoom Out", Some("CmdOrCtrl+Minus"))?,
             &item("zoom_reset", "Actual Size", Some("CmdOrCtrl+0"))?,

@@ -146,6 +146,8 @@ describe("App", () => {
         sidebarVisible: true,
         sidebarView: "search" as const,
         sidebarWidth: 300,
+        zoom: 0,
+        markdownZoom: 0,
       };
       backend.session = {
         activeTabId: "b",
@@ -438,6 +440,8 @@ describe("App", () => {
       sidebarVisible: true,
       sidebarView: "files" as const,
       sidebarWidth: null,
+      zoom: 0,
+      markdownZoom: 0,
     };
 
     it("start with no tab instead of an empty Untitled one", async () => {
@@ -516,6 +520,8 @@ describe("App", () => {
         sidebarVisible: true,
         sidebarView: "files",
         sidebarWidth: null,
+        zoom: 0,
+        markdownZoom: 0,
       };
       await app.start();
       expect(title).toBe("jot — Jot");

@@ -8,6 +8,7 @@ import { Branches } from "./branches";
 import { Changes } from "./changes";
 import { Commit } from "./commit";
 import { History } from "./history";
+import { Markdown } from "./markdown";
 import { Remote } from "./remote";
 import { Git } from "./git";
 import { Compare } from "./compare";
@@ -40,6 +41,8 @@ import { Preferences } from "./preferences";
 import { CommitView } from "./ui/commitview";
 import { EditorHost } from "./ui/editor";
 import { Picker } from "./ui/picker";
+import { MarkdownBar } from "./ui/markdownbar";
+import { PreviewView } from "./ui/previewview";
 import { Sidebar } from "./ui/sidebar";
 import { StatusBar } from "./ui/statusbar";
 import { CompareView } from "./ui/compareview";
@@ -62,7 +65,11 @@ async function main(): Promise<void> {
   const editor = new EditorHost(element("editor"), {
     onTextChanged: (id) => app.onTextChanged(id),
     onViewChanged: () => app.onViewChanged(),
-    onZoom: (steps) => void preferences.zoomBy(steps),
+    onZoom: (steps) => markdown.zoomBy(steps),
+    markdown: {
+      openLink: (href) => void markdown.openLink(href),
+      loadImage: (src) => markdown.loadImage(src),
+    },
     onShowChanges: () => void compare.withLastCommit(),
     onBlameRequest: async (id: string, text: string): Promise<Blame | null> => {
       const path: string | null | undefined = app.openTabs.find((tab) => tab.id === id)?.path;
@@ -101,6 +108,27 @@ async function main(): Promise<void> {
       },
     },
     onWritten: () => void announceSettingsChanged(),
+  });
+
+  const markdown: Markdown = new Markdown({
+    app,
+    editor,
+    backend,
+    dialogs,
+    preview: new PreviewView(element("preview"), {
+      openLink: (href) => void markdown.openLink(href),
+      loadImage: (src) => markdown.loadImage(src),
+      onZoom: (steps) => markdown.zoomBy(steps),
+      onHidden: () => editor.focus(),
+    }),
+    bar: new MarkdownBar(element("markdownbar"), {
+      onMode: (mode) => markdown.setMode(mode),
+      onZoom: (steps) => markdown.zoomBy(steps),
+      onZoomReset: () => markdown.zoomReset(),
+    }),
+    fontSize: () => preferences.settings.fontSize,
+    setScale: (scale) =>
+      document.documentElement.style.setProperty("--markdown-scale", String(scale)),
   });
 
   const picker = new Picker(document.body, () => editor.focus());
@@ -271,6 +299,7 @@ async function main(): Promise<void> {
     app,
     workspace,
     preferences,
+    markdown,
     editor,
     picker,
     backend,
@@ -327,10 +356,16 @@ async function main(): Promise<void> {
     empty.hidden = app.hasTabs;
   });
 
+  app.onTabsChanged(() => markdown.update());
+  app.onTextEdited(() => {
+    if (markdown.mode === "preview") markdown.update();
+  });
+
   await preferences.load();
   app.onTabsChanged((path) => sidebar.setActivePath(path));
   await app.start();
   workspace.restore();
+  markdown.applyZoom();
   void git.refresh();
 
   app.onFileSaved((path) => {

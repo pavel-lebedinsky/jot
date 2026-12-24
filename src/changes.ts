@@ -4,6 +4,9 @@
 // when a tab opens and again only then.
 
 import type { OpenTab } from "./app";
+
+/** What the markers need to know about a tab. */
+type MarkedTab = Pick<OpenTab, "id" | "path">;
 import { joinPath } from "./core/text";
 import type { GitStatus } from "./core/types";
 import type { Backend, EditorPort } from "./ports";
@@ -11,7 +14,7 @@ import type { Backend, EditorPort } from "./ports";
 export interface ChangesDeps {
   backend: Pick<Backend, "gitBaseText">;
   editor: Pick<EditorPort, "setChangeBase">;
-  tabs(): OpenTab[];
+  tabs(): MarkedTab[];
 }
 
 export class Changes {
@@ -42,11 +45,11 @@ export class Changes {
   }
 
   /** A tab was opened or got its first file. */
-  async tabOpened(tab: OpenTab): Promise<void> {
+  async tabOpened(tab: MarkedTab): Promise<void> {
     if (this.inRepository) await this.load(tab, true);
   }
 
-  private async load(tab: OpenTab, force: boolean): Promise<void> {
+  private async load(tab: MarkedTab, force: boolean): Promise<void> {
     const { path } = tab;
     if (path === null) return;
     const key = `${path}|${this.head}|${this.codes.get(path) ?? ""}`;

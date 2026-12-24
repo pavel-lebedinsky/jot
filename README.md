@@ -25,6 +25,29 @@ but not yet released.
 | Reveal the current file in Finder                                                                   | File menu                                              |
 | Open from Finder ("Open With"), the Dock icon, drag and drop onto the window, or `open -a Jot file` | —                                                      |
 
+### Markdown
+
+A bar above a Markdown file (`.md`, `.markdown`) switches how it is shown; each tab remembers
+its own choice.
+
+| View        | What you see                       | Shortcut  |
+| ----------- | ---------------------------------- | --------- |
+| **Source**  | The Markdown text                  | View menu |
+| **Live**    | Formatted while you edit (WYSIWYG) | ⌥⌘V       |
+| **Preview** | The rendered page, read-only       | ⇧⌘V       |
+
+- **Live** never rewrites your file: the text stays Markdown, and markers such as `**`, `#` or a
+  link's address show only while the cursor is on them. Tables are drawn until you move into
+  them; task boxes can be ticked; **Cmd+click** follows a link.
+- **Preview** opens web links in your browser and files in tabs. Raw HTML is shown as text, not
+  run. Images beside the file are shown; images on the web are not fetched.
+
+### Zoom
+
+**⌘=**, **⌘−** and **⌘0** (or Cmd + scroll wheel) zoom **this window only**, and the window keeps
+its zoom across restarts. In Live and Preview they zoom the formatted Markdown (also the **−**
+**+** buttons on the bar); otherwise the editor's text, on top of `fontSize` in the settings.
+
 ### Windows
 
 | Feature                                   | Shortcut                    |
@@ -64,7 +87,8 @@ window closes:
   tab. A window without a folder always keeps at least one tab.
 - Files opened from Finder, the Dock or `open -a Jot` go to the frontmost window. Menu
   commands and shortcuts act on the frontmost window.
-- Settings changed in one window (zoom, word wrap, settings.json) apply to all of them.
+- Settings changed in one window (word wrap, settings.json) apply to all of them; zoom is per
+  window.
 
 ### Navigation and search
 
@@ -276,7 +300,7 @@ with throwaway repositories from `scripts/git-fixtures.sh`, is in
 ### Settings
 
 **Jot → Settings…** (Cmd+,) opens `settings.json` in a tab; saving it applies the changes.
-Zoom and word wrap menu commands update the same file.
+The word wrap menu command updates the same file; zoom is kept with each window instead.
 
 | Setting        | Default    | Values                                                    |
 | -------------- | ---------- | --------------------------------------------------------- |

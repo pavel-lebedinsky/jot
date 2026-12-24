@@ -3,9 +3,10 @@
 // `ports.ts`, so it runs unchanged in tests with fakes.
 
 import { diskStatus } from "./core/disk";
+import type { MarkdownMode } from "./core/markdown";
 import { SessionPersister } from "./core/persister";
 import { type Tab, TabList, type TabPatch } from "./core/tabs";
-import { basename, errorMessage, TITLE_SCAN, tabTitle, versionTitle } from "./core/text";
+import { basename, errorMessage, joinPath, TITLE_SCAN, tabTitle, versionTitle } from "./core/text";
 import {
   DEFAULT_WORKSPACE,
   type FileVersion,
@@ -45,6 +46,11 @@ export interface OpenTab {
   path: string | null;
   /** Set for a tab showing an old version of a file. */
   readOnly?: true;
+  /** The name that tells the file's type; `null` for an unsaved tab. */
+  fileName: string | null;
+  /** The file whose folder relative links start from, if any. */
+  documentPath: string | null;
+  markdownMode: MarkdownMode;
 }
 
 export const DEFAULT_PERSIST_DELAY_MS = 300;
@@ -54,6 +60,7 @@ export class App {
   private readonly persister: SessionPersister;
   private readonly savedListeners: ((path: string) => void)[] = [];
   private readonly activeListeners: ((path: string | null) => void)[] = [];
+  private readonly editedListeners: ((id: string) => void)[] = [];
   private readonly openedListeners: ((tab: OpenTab) => void)[] = [];
   private workspaceState: WorkspaceState = DEFAULT_WORKSPACE;
   private started = false;
@@ -100,6 +107,7 @@ export class App {
         dirty: tab.dirty,
         diskModified: tab.diskModified,
         version,
+        markdownMode: tab.markdownMode ?? null,
       });
       this.deps.editor.open(
         tab.id,
@@ -204,6 +212,14 @@ export class App {
     if (replaceable) this.removeTab(replaceable);
   }
 
+  /** Shows the active tab's Markdown another way. */
+  setMarkdownMode(mode: MarkdownMode): void {
+    const id = this.tabs.activeId;
+    if (id === null) return;
+    this.updateTab(id, { markdownMode: mode });
+    this.persister.stateChanged();
+  }
+
   selectTab(id: string): void {
     if (id !== this.tabs.activeId) this.activate(id);
   }
@@ -304,6 +320,11 @@ export class App {
     this.openedListeners.push(listener);
   }
 
+  /** Calls `listener` with the id of every tab whose text changes. */
+  onTextEdited(listener: (id: string) => void): void {
+    this.editedListeners.push(listener);
+  }
+
   /** Calls `listener` with the active tab's path whenever the tabs change. */
   onTabsChanged(listener: (activePath: string | null) => void): void {
     this.activeListeners.push(listener);
@@ -322,6 +343,7 @@ export class App {
     }
     this.persister.contentChanged(id);
     this.renderStatus();
+    for (const listener of this.editedListeners) listener(id);
   }
 
   /** Called by the editor whenever the cursor, selection or scroll position changes. */
@@ -404,7 +426,7 @@ export class App {
     this.deps.editor.open(tab.id, content, fileName(path), null);
     this.activate(tab.id);
     for (const listener of this.openedListeners) {
-      listener({ id: tab.id, title: tabTitle(path), path });
+      listener(this.describe(tab));
     }
   }
 
@@ -428,8 +450,17 @@ export class App {
   }
 
   private describe(tab: Readonly<Tab>): OpenTab {
-    const described = { id: tab.id, title: this.titleOf(tab), path: tab.path };
-    return tab.version ? { ...described, readOnly: true } : described;
+    const { version, path } = tab;
+    const documentPath = version ? joinPath(version.root, version.path) : path;
+    const described = {
+      id: tab.id,
+      title: this.titleOf(tab),
+      path,
+      documentPath,
+      fileName: fileName(documentPath),
+      markdownMode: tab.markdownMode,
+    };
+    return version ? { ...described, readOnly: true } : described;
   }
 
   private titleOf(tab: Tab): string {
@@ -486,6 +517,7 @@ export class App {
         dirty: tab.dirty,
         diskModified: tab.diskModified,
         ...(tab.version && { version: tab.version }),
+        ...(tab.markdownMode !== "source" && { markdownMode: tab.markdownMode }),
         ...this.deps.editor.getViewState(tab.id),
       })),
     };

@@ -102,12 +102,3 @@ export function parseSettings(text: string): ParsedSettings {
 export function serializeSettings(settings: Settings): string {
   return JSON.stringify(settings, null, 2) + "\n";
 }
-
-/** Changes the font size by `delta`, staying within the allowed range. */
-export function zoom(settings: Settings, delta: number): Settings {
-  const fontSize = Math.min(
-    FONT_SIZE_LIMITS.max,
-    Math.max(FONT_SIZE_LIMITS.min, settings.fontSize + delta),
-  );
-  return { ...settings, fontSize };
-}

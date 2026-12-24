@@ -87,6 +87,10 @@ export class FakeBackend implements Backend {
   gitPull = vi.fn<(folder: string) => Promise<string>>(() => Promise.resolve(""));
   gitPush = vi.fn<(folder: string) => Promise<string>>(() => Promise.resolve(""));
   gitOutgoing = vi.fn<(folder: string) => Promise<string[]>>(() => Promise.resolve([]));
+  openUrl = vi.fn<(url: string) => Promise<void>>(() => Promise.resolve());
+  readImage = vi.fn<(path: string) => Promise<string>>(() =>
+    Promise.resolve("data:image/png;base64,"),
+  );
   gitAskpassReply = vi.fn<(id: number, answer: string | null) => Promise<void>>(() =>
     Promise.resolve(),
   );
@@ -223,6 +227,16 @@ export class FakeEditor implements EditorPort {
   readonly changeBases = new Map<string, string | null>();
   setChangeBase(id: string, base: string | null): void {
     this.changeBases.set(id, base);
+  }
+  /** The tabs drawn as live Markdown. */
+  readonly live = new Set<string>();
+  setLive(id: string, live: boolean): void {
+    if (live) this.live.add(id);
+    else this.live.delete(id);
+  }
+  zoom = 0;
+  setZoom(steps: number): void {
+    this.zoom = steps;
   }
   goToChange = vi.fn();
   getSelection(id: string): TextRange | null {

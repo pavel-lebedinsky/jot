@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { OpenTab } from "./app";
+
+type Marked = Pick<OpenTab, "id" | "path" | "title">;
 import { Changes } from "./changes";
 import type { GitStatus } from "./core/types";
 import { FakeBackend, FakeEditor } from "./testing/fakes";
@@ -16,7 +18,7 @@ const status = (oid: string, files: [string, string][] = []): GitStatus => ({
 describe("Changes", () => {
   let backend: FakeBackend;
   let editor: FakeEditor;
-  let tabs: OpenTab[];
+  let tabs: Marked[];
   let changes: Changes;
 
   beforeEach(() => {
@@ -60,7 +62,7 @@ describe("Changes", () => {
 
     await changes.sync(status("c1"));
     backend.gitBaseText.mockClear();
-    const opened: OpenTab = { id: "c", title: "c.txt", path: "/p/c.txt" };
+    const opened: Marked = { id: "c", title: "c.txt", path: "/p/c.txt" };
     tabs.push(opened);
     await changes.tabOpened(opened);
     expect(editor.changeBases.get("c")).toBe("base of /p/c.txt");

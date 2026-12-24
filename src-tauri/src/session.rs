@@ -58,6 +58,8 @@ pub struct TabRecord {
     /// Set for a read-only tab; its text is read from Git again on restore.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub version: Option<FileVersion>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub markdown_mode: Option<MarkdownMode>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -67,6 +69,14 @@ pub enum SidebarView {
     Files,
     Search,
     Commit,
+}
+
+/// How a tab shows Markdown, when not as its source.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum MarkdownMode {
+    Live,
+    Preview,
 }
 
 /// An old version of a file shown in a read-only tab: `path` (relative to the
@@ -88,6 +98,10 @@ pub struct WorkspaceState {
     pub sidebar_view: SidebarView,
     /// Width in CSS pixels; `None` uses the default.
     pub sidebar_width: Option<u32>,
+    /// This window's zoom of the editor's text, in font-size steps.
+    pub zoom: i32,
+    /// This window's zoom of formatted Markdown.
+    pub markdown_zoom: i32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -113,6 +127,8 @@ impl Manifest {
                 sidebar_visible,
                 sidebar_view: SidebarView::Files,
                 sidebar_width: None,
+                zoom: 0,
+                markdown_zoom: 0,
             },
         }
     }
@@ -139,6 +155,7 @@ pub struct RestoredTab {
     pub scroll_anchor: Option<usize>,
     pub disk_modified: Option<u64>,
     pub version: Option<FileVersion>,
+    pub markdown_mode: Option<MarkdownMode>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
@@ -260,6 +277,7 @@ impl SessionStore {
                 scroll_anchor: tab.scroll_anchor,
                 disk_modified: None,
                 version: Some(version),
+                markdown_mode: tab.markdown_mode,
             });
         }
         // A dirty tab keeps the file time its edits started from, so a
@@ -284,6 +302,7 @@ impl SessionStore {
             scroll_anchor: tab.scroll_anchor,
             disk_modified,
             version: None,
+            markdown_mode: tab.markdown_mode,
         })
     }
 
@@ -307,6 +326,7 @@ impl SessionStore {
                     scroll_anchor: None,
                     disk_modified: None,
                     version: None,
+                    markdown_mode: None,
                 })
             })
             .collect();
@@ -439,6 +459,7 @@ mod tests {
             scroll_anchor: None,
             disk_modified: None,
             version: None,
+            markdown_mode: None,
         }
     }
 
@@ -556,6 +577,8 @@ mod tests {
             sidebar_visible: true,
             sidebar_view: SidebarView::Search,
             sidebar_width: Some(320),
+            zoom: 2,
+            markdown_zoom: -1,
         };
         store.save_manifest(&saved).unwrap();
         assert_eq!(store.restore().workspace, saved.workspace);
@@ -710,6 +733,7 @@ mod tests {
             selection: None,
             scroll_anchor: None,
             disk_modified: None,
+            markdown_mode: None,
             version: Some(FileVersion {
                 root: repo.path().to_path_buf(),
                 rev: "HEAD".into(),

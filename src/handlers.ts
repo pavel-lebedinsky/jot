@@ -8,6 +8,7 @@ import { COMMANDS, type CommandHandlers, type CommandId } from "./commands";
 import { errorMessage } from "./core/text";
 import type { Backend, Dialogs, EditorPort } from "./ports";
 import type { History } from "./history";
+import type { Markdown } from "./markdown";
 import type { Preferences } from "./preferences";
 import type { Remote } from "./remote";
 import type { PickerPort, Workspace } from "./workspace";
@@ -20,6 +21,7 @@ export interface HandlerDeps {
   history: History;
   workspace: Workspace;
   preferences: Preferences;
+  markdown: Markdown;
   editor: EditorPort;
   picker: PickerPort;
   backend: Pick<
@@ -30,7 +32,7 @@ export interface HandlerDeps {
 }
 
 export function createCommandHandlers(deps: HandlerDeps): CommandHandlers {
-  const { app, workspace, preferences, editor } = deps;
+  const { app, workspace, preferences, editor, markdown } = deps;
 
   const handlers: CommandHandlers = {
     new_tab: () => app.newTab(),
@@ -59,10 +61,16 @@ export function createCommandHandlers(deps: HandlerDeps): CommandHandlers {
     close_tab: () => app.closeTab(),
     undo: () => editor.undo(),
     redo: () => editor.redo(),
-    find: () => editor.find(),
+    find: () => {
+      markdown.showText();
+      editor.find();
+    },
     find_in_files: () => workspace.findInFiles(),
     quick_open: () => workspace.quickOpen(),
-    go_to_line: () => editor.goToLine(),
+    go_to_line: () => {
+      markdown.showText();
+      editor.goToLine();
+    },
     next_change: () => editor.goToChange(1),
     prev_change: () => editor.goToChange(-1),
     next_tab: () => app.cycleTabs(1),
@@ -102,9 +110,12 @@ export function createCommandHandlers(deps: HandlerDeps): CommandHandlers {
     show_files: () => workspace.setSidebarView("files"),
     show_commit: () => workspace.setSidebarView("commit", true),
     toggle_word_wrap: () => preferences.toggleWordWrap(),
-    zoom_in: () => preferences.zoomIn(),
-    zoom_out: () => preferences.zoomOut(),
-    zoom_reset: () => preferences.zoomReset(),
+    markdown_source: () => markdown.setMode("source"),
+    markdown_live: () => markdown.toggle("live"),
+    markdown_preview: () => markdown.toggle("preview"),
+    zoom_in: () => markdown.zoomBy(1),
+    zoom_out: () => markdown.zoomBy(-1),
+    zoom_reset: () => markdown.zoomReset(),
     open_settings: async () => {
       const path = preferences.settingsPath;
       if (path !== null) await app.openPath(path);

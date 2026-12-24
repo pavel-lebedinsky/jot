@@ -78,6 +78,10 @@ export interface Backend {
   /** Subjects of the commits a push would send. */
   gitOutgoing(folder: string): Promise<string[]>;
   /** Answers a password question of a fetch, pull or push; `null` declines. */
+  /** Opens a web or mail address in the system's browser. */
+  openUrl(url: string): Promise<void>;
+  /** An image file as a `data:` address. */
+  readImage(path: string): Promise<string>;
   gitAskpassReply(id: number, answer: string | null): Promise<void>;
   /** Stops the fetch, pull or push running in `folder`. */
   gitCancel(folder: string): Promise<void>;
@@ -182,6 +186,10 @@ export interface EditorPort {
   setFileName(id: string, fileName: string): void;
   /** Replaces a tab's text with new contents from disk, keeping it undoable. */
   replaceText(id: string, content: string): void;
+  /** Draws a tab's Markdown formatted while it is edited, or as plain text. */
+  setLive(id: string, live: boolean): void;
+  /** Zooms this window's text, in font-size steps from the settings. */
+  setZoom(steps: number): void;
   /** Changes a tab's text as if the user had typed it (marks it unsaved). */
   editText(id: string, content: string): void;
   /**
@@ -220,6 +228,25 @@ export interface TabView {
 
 export interface TabBarPort {
   render(tabs: TabView[], activeId: string | null): void;
+}
+
+export interface PreviewPort {
+  /** Shows the rendered Markdown of tab `id` over the editor. */
+  show(id: string, html: string): void;
+  hide(): void;
+  /** Scrolls to the heading with anchor `id`. */
+  reveal(id: string): void;
+}
+
+export interface MarkdownBarState {
+  mode: "source" | "live" | "preview";
+  /** The zoom of formatted text: 1 is normal. */
+  scale: number;
+}
+
+export interface MarkdownBarPort {
+  /** `null` hides the bar. */
+  render(state: MarkdownBarState | null): void;
 }
 
 export interface StatusBarPort {

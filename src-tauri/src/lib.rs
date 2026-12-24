@@ -12,6 +12,7 @@ mod git;
 mod ipc;
 mod launch;
 mod lifecycle;
+mod links;
 mod menu;
 mod prompts;
 mod recent;
@@ -168,6 +169,8 @@ pub fn run() {
             commands::git_blame,
             commands::git_cancel,
             commands::git_askpass_reply,
+            commands::open_url,
+            commands::read_image,
             commands::compare_folders,
             commands::take_external_request,
             commands::finish_external_request,

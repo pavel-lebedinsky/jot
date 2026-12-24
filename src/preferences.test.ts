@@ -46,23 +46,10 @@ describe("Preferences", () => {
     expect(preferences.settings.fontSize).toBe(DEFAULT_SETTINGS.fontSize);
   });
 
-  it("zooms and toggles word wrap, saving to the file", async () => {
+  it("toggles word wrap, saving to the file", async () => {
     await preferences.load();
-    await preferences.zoomIn();
-    await preferences.zoomIn();
     await preferences.toggleWordWrap();
-    expect(fileOnDisk()).toMatchObject({ fontSize: 16, wordWrap: true });
-
-    await preferences.zoomReset();
-    expect(fileOnDisk()).toMatchObject({ fontSize: DEFAULT_SETTINGS.fontSize });
-  });
-
-  it("zooms by several steps at once, within limits", async () => {
-    await preferences.load();
-    await preferences.zoomBy(3);
-    expect(fileOnDisk()).toMatchObject({ fontSize: 17 });
-    await preferences.zoomBy(-100);
-    expect(fileOnDisk()).toMatchObject({ fontSize: 8 });
+    expect(fileOnDisk()).toMatchObject({ wordWrap: true });
   });
 
   it("picks up edits after the file is saved", async () => {
@@ -81,7 +68,7 @@ describe("Preferences", () => {
     expect(preferences.settings.fontSize).toBe(20);
     expect(dialogs.showError).toHaveBeenLastCalledWith(expect.stringContaining("not valid JSON"));
 
-    await preferences.zoomIn();
+    await preferences.toggleWordWrap();
     expect(backend.files.get(PATH)?.content).toBe('{ "fontSize": 22, oops');
     expect(dialogs.showError).toHaveBeenLastCalledWith(expect.stringContaining("fix them first"));
   });

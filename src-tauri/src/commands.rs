@@ -12,6 +12,7 @@ use std::{
 use serde::Serialize;
 use tauri::{AppHandle, Manager, State, WebviewWindow};
 
+use crate::links;
 use crate::prompts::{self, Prompts};
 use crate::{
     dircompare,
@@ -192,6 +193,18 @@ pub fn settings_path(app: AppHandle) -> Result<PathBuf> {
 #[tauri::command]
 pub fn take_launch_paths(queue: State<'_, LaunchQueue>) -> Vec<PathBuf> {
     queue.take()
+}
+
+/// Opens a web or mail address in the system's browser.
+#[tauri::command]
+pub async fn open_url(url: String) -> Result<()> {
+    blocking(move || links::open(&url)).await
+}
+
+/// An image file as a `data:` address, for Markdown.
+#[tauri::command]
+pub async fn read_image(path: PathBuf) -> Result<String> {
+    blocking(move || links::read_image(&path)).await
 }
 
 /// Called by a window once it has saved its session after being asked to

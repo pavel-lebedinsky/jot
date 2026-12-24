@@ -62,6 +62,8 @@ import {
 } from "@codemirror/view";
 
 import { DEFAULT_SETTINGS, type Settings } from "../core/settings";
+import { textSize } from "../core/zoom";
+import { liveMarkdown, type LiveOptions } from "./livemarkdown";
 import { blameMarkers } from "./blamegutter";
 import { changeBase, changeMarkers, goToChange } from "./changegutter";
 import { detectLineEnding, diffRange, normalizeNewlines, type LineEnding } from "../core/text";
@@ -77,6 +79,8 @@ export interface EditorCallbacks {
   onViewChanged(id: string): void;
   /** Cmd + scroll wheel: change the font size by `steps` (positive enlarges). */
   onZoom(steps: number): void;
+  /** For live Markdown: following links and loading images. */
+  markdown: LiveOptions;
   /** Show Diff in a change marker's popup. */
   onShowChanges(): void;
   /** Blame the text of tab `id`; `null` if there is nothing to show. */
@@ -99,6 +103,7 @@ interface Doc {
   scrollAnchor: number | null;
   languageName: string | null;
   readOnly: boolean;
+  live: boolean;
 }
 
 /** Marks changes that came from disk rather than from the user. */
@@ -158,6 +163,8 @@ export class EditorHost implements EditorPort, SettingsTarget {
   private readonly wrapping = new Compartment();
   private readonly indentation = new Compartment();
   private readonly blame = new Compartment();
+  private readonly live = new Compartment();
+  private zoomSteps = 0;
   private blameOn = false;
 
   constructor(
@@ -196,7 +203,7 @@ export class EditorHost implements EditorPort, SettingsTarget {
     this.settings = { ...settings };
     // On the document root so diff and merge panes use the same font.
     const style = document.documentElement.style;
-    style.setProperty("--editor-font-size", `${settings.fontSize}px`);
+    style.setProperty("--editor-font-size", `${textSize(settings.fontSize, this.zoomSteps)}px`);
     style.setProperty("--editor-line-height", String(settings.lineHeight));
     if (settings.fontFamily) style.setProperty("--editor-font", settings.fontFamily);
     else style.removeProperty("--editor-font");
@@ -209,6 +216,22 @@ export class EditorHost implements EditorPort, SettingsTarget {
     ]);
     this.view.requestMeasure();
     if (this.activeId !== null) this.callbacks.onViewChanged(this.activeId);
+  }
+
+  setZoom(steps: number): void {
+    this.zoomSteps = steps;
+    const size = textSize(this.settings.fontSize, steps);
+    document.documentElement.style.setProperty("--editor-font-size", `${size}px`);
+    this.view.requestMeasure();
+  }
+
+  setLive(id: string, live: boolean): void {
+    const doc = this.docs.get(id);
+    if (!doc || doc.live === live) return;
+    doc.live = live;
+    this.applyTransaction(id, {
+      effects: this.live.reconfigure(live ? liveMarkdown(this.callbacks.markdown) : []),
+    });
   }
 
   private themeExtension(): Extension {
@@ -247,6 +270,7 @@ export class EditorHost implements EditorPort, SettingsTarget {
     let state = EditorState.create({
       doc: content,
       extensions: [
+        this.live.of([]),
         this.extensionsFor(id),
         // Still focusable, so the text can be selected, searched and copied.
         readOnly
@@ -272,6 +296,7 @@ export class EditorHost implements EditorPort, SettingsTarget {
       scrollAnchor: scrollAnchor === null ? null : clamp(scrollAnchor),
       languageName: null,
       readOnly,
+      live: false,
     });
     void this.loadLanguage(id, fileName);
   }

@@ -1,14 +1,8 @@
 // Loads, applies and updates the user's settings file. The file is the
-// single source of truth: menu actions like Zoom In rewrite it, and editing
+// single source of truth: menu actions like Toggle Word Wrap rewrite it, and editing
 // it in a tab applies the changes on save.
 
-import {
-  DEFAULT_SETTINGS,
-  parseSettings,
-  serializeSettings,
-  zoom,
-  type Settings,
-} from "./core/settings";
+import { DEFAULT_SETTINGS, parseSettings, serializeSettings, type Settings } from "./core/settings";
 import { errorMessage } from "./core/text";
 import type { Backend, Dialogs } from "./ports";
 
@@ -20,7 +14,7 @@ export interface PreferencesDeps {
   backend: Pick<Backend, "settingsPath" | "readFile" | "writeFile">;
   dialogs: Pick<Dialogs, "showError">;
   target: SettingsTarget;
-  /** Called after this window rewrote the settings file (e.g. zoom). */
+  /** Called after this window rewrote the settings file (e.g. word wrap). */
   onWritten?: () => void;
 }
 
@@ -72,23 +66,6 @@ export class Preferences {
 
   isSettingsFile(path: string): boolean {
     return path === this.path;
-  }
-
-  zoomIn(): Promise<void> {
-    return this.zoomBy(1);
-  }
-
-  zoomOut(): Promise<void> {
-    return this.zoomBy(-1);
-  }
-
-  /** Changes the font size by `steps` (e.g. from Cmd + scroll wheel). */
-  zoomBy(steps: number): Promise<void> {
-    return this.update((settings) => zoom(settings, steps));
-  }
-
-  zoomReset(): Promise<void> {
-    return this.update((settings) => ({ ...settings, fontSize: DEFAULT_SETTINGS.fontSize }));
   }
 
   toggleWordWrap(): Promise<void> {

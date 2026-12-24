@@ -28,6 +28,7 @@ describe("TabList", () => {
       diskModified: null,
       deleted: false,
       version: null,
+      markdownMode: "source",
     });
     expect(() => tabs.add({ id: "restored", path: null, dirty: false })).toThrow(/duplicate/);
   });

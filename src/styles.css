@@ -1791,3 +1791,249 @@ mark {
   font: inherit;
   white-space: pre-wrap;
 }
+
+/* ---------------------------------------------------------- Markdown -- */
+
+/* The editor and, over it, the preview. */
+#document {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+#markdownbar {
+  display: flex;
+  flex: none;
+  justify-content: flex-end;
+  gap: 12px;
+  padding: 3px 8px;
+  border-bottom: 1px solid var(--border);
+  user-select: none;
+}
+
+#markdownbar[hidden],
+.markdown-zoom[hidden],
+#preview[hidden] {
+  display: none;
+}
+
+.markdown-modes,
+.markdown-zoom {
+  display: flex;
+  gap: 2px;
+}
+
+#markdownbar button {
+  padding: 1px 9px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-muted);
+}
+
+#markdownbar button:hover {
+  background: var(--hover-bg);
+  color: var(--text);
+}
+
+#markdownbar button[aria-pressed="true"] {
+  background: var(--selected-bg);
+  color: var(--text);
+}
+
+.markdown-zoom button:nth-child(2) {
+  min-width: 52px;
+}
+
+/* Hidden text cannot take the focus, so nothing typed goes into it unseen. */
+#document:has(> #preview:not([hidden])) > #editor {
+  visibility: hidden;
+}
+
+#preview {
+  position: absolute;
+  inset: 0;
+  overflow: auto;
+  background: var(--bg);
+  outline: none;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+#preview > .markdown-body {
+  max-width: 46em;
+  margin: 0 auto;
+  padding: 24px 32px 64px;
+}
+
+/* Sizes inside are in em, so zoom scales the whole page. */
+.markdown-body {
+  font-family: var(--ui-font);
+  font-size: calc(15px * var(--markdown-scale, 1));
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.markdown-body h1,
+.markdown-body h2 {
+  padding-bottom: 0.25em;
+  border-bottom: 1px solid var(--border);
+}
+
+.markdown-body h1 {
+  font-size: 2em;
+}
+
+.markdown-body h2 {
+  font-size: 1.5em;
+}
+
+.markdown-body h3 {
+  font-size: 1.25em;
+}
+
+.markdown-body a,
+.cm-md-link {
+  color: var(--accent);
+  text-decoration: underline;
+}
+
+.markdown-body code,
+.cm-md-code {
+  padding: 0.1em 0.3em;
+  border-radius: 4px;
+  background: var(--chrome-bg);
+  font-family: var(--editor-font);
+  font-size: 0.9em;
+}
+
+.markdown-body pre {
+  overflow-x: auto;
+  padding: 12px 14px;
+  border-radius: 6px;
+  background: var(--chrome-bg);
+}
+
+.markdown-body pre code {
+  padding: 0;
+  background: none;
+  overflow-wrap: normal;
+}
+
+.markdown-body blockquote {
+  margin-inline: 0;
+  padding-left: 1em;
+  border-left: 3px solid var(--border);
+  color: var(--text-muted);
+}
+
+.markdown-body table {
+  border-collapse: collapse;
+}
+
+.markdown-body th,
+.markdown-body td {
+  padding: 4px 12px;
+  border: 1px solid var(--border);
+}
+
+.markdown-body img,
+.cm-md-image {
+  max-width: 100%;
+}
+
+.markdown-body li.task {
+  list-style: none;
+}
+
+.markdown-body li.task > input {
+  margin-left: -1.4em;
+}
+
+/* Live: the editor drawn as a page. */
+.cm-editor.cm-live .cm-gutters {
+  display: none;
+}
+
+.cm-editor.cm-live .cm-scroller {
+  font-family: var(--ui-font);
+  font-size: calc(15px * var(--markdown-scale, 1));
+  line-height: 1.6;
+}
+
+.cm-editor.cm-live .cm-content {
+  max-width: 46em;
+  margin: 0 auto;
+  padding: 24px 32px 64px;
+}
+
+.cm-md-heading {
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+/* Headings have their own size; the source highlighter underlines them. */
+.cm-md-heading span {
+  text-decoration: none;
+}
+
+.cm-md-h1 {
+  font-size: 2em;
+}
+
+.cm-md-h2 {
+  font-size: 1.5em;
+}
+
+.cm-md-h3 {
+  font-size: 1.25em;
+}
+
+.cm-md-strong {
+  font-weight: 700;
+}
+
+.cm-md-emphasis {
+  font-style: italic;
+}
+
+.cm-md-strike {
+  text-decoration: line-through;
+}
+
+.cm-md-quote {
+  border-left: 3px solid var(--border);
+  color: var(--text-muted);
+}
+
+.cm-line.cm-md-quote {
+  padding-left: 1em;
+}
+
+.cm-md-codeblock {
+  background: var(--chrome-bg);
+  font-family: var(--editor-font);
+  font-size: 0.9em;
+}
+
+.cm-md-table-source {
+  font-family: var(--editor-font);
+}
+
+.cm-md-bullet {
+  color: var(--text-muted);
+}
+
+.cm-md-rule {
+  display: inline-block;
+  width: 100%;
+  border-top: 2px solid var(--border);
+  vertical-align: middle;
+}
+
+.cm-md-task {
+  margin: 0 0.2em 0 0;
+  vertical-align: middle;
+}

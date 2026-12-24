@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { DEFAULT_SETTINGS, parseSettings, serializeSettings, zoom } from "./settings";
+import { DEFAULT_SETTINGS, parseSettings, serializeSettings } from "./settings";
 
 describe("parseSettings", () => {
   it("fills in defaults for an empty file or object", () => {
@@ -45,13 +45,5 @@ describe("parseSettings", () => {
       settings,
       warnings: [],
     });
-  });
-});
-
-describe("zoom", () => {
-  it("changes the font size within limits", () => {
-    expect(zoom(DEFAULT_SETTINGS, 1).fontSize).toBe(15);
-    expect(zoom({ ...DEFAULT_SETTINGS, fontSize: 40 }, 1).fontSize).toBe(40);
-    expect(zoom({ ...DEFAULT_SETTINGS, fontSize: 8 }, -1).fontSize).toBe(8);
   });
 });
