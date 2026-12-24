@@ -1,6 +1,6 @@
 [package]
 name = "jot"
-version = "0.3.6"
+version = "0.3.7"
 description = "A small text editor that never loses your session"
 edition = "2024"
 
