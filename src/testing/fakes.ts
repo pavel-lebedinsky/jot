@@ -56,6 +56,8 @@ export class FakeBackend implements Backend {
   searchFiles = vi.fn(() =>
     Promise.resolve<SearchResults>({ files: [], matchCount: 0, truncated: false }),
   );
+  replaceText = vi.fn((text: string) => Promise.resolve({ text, count: 0, changed: 0 }));
+  replaceFiles = vi.fn(() => Promise.resolve({ count: 0, files: 0, skipped: [] }));
   takeLaunchPaths = vi.fn(() => Promise.resolve<string[]>([]));
   gitHeadVersion = vi.fn((path: string) =>
     Promise.reject<string>(new Error(`${path} is not in a Git repository`)),
@@ -353,6 +355,10 @@ export class FakeSidebar implements SidebarPort {
   folder: string | null = null;
   view: string | null = null;
   activePath: string | null = null;
+  replaceShown = 0;
+  showReplace(): void {
+    this.replaceShown += 1;
+  }
   setVisible(visible: boolean): void {
     this.visible = visible;
   }

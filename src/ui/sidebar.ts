@@ -13,11 +13,14 @@ import { type GitStates, STATE_LABELS } from "../core/gitstatus";
 import { TreeSelection } from "../core/treeselection";
 import type { TreeItem } from "../menus";
 import { chevronElement, fileIconElement, folderIconElement } from "./icons";
-import { appendHighlighted } from "./picker";
+import { FolderSearchPanel } from "./foldersearch";
+import type { ReplaceRequest } from "../replace";
 
 export interface SidebarHandlers {
   listDir(path: string): Promise<DirEntry[]>;
   search(query: SearchQuery): Promise<SearchResults>;
+  /** Replace All was pressed; what was done, or `null`. */
+  replaceAll(request: ReplaceRequest): Promise<string | null>;
   openFile(path: string, location?: Location): void;
   /** Right-click on the file tree, with the selected rows in selection order. */
   showContextMenu(selection: TreeItem[]): void;
@@ -34,8 +37,6 @@ export interface SidebarElements {
   panel: HTMLElement;
   sash: HTMLElement;
 }
-
-const SEARCH_DELAY_MS = 250;
 
 /** The commit panel the sidebar shows as its third view. */
 export interface CommitPanelPort {
@@ -67,7 +68,7 @@ const VIEWS: Record<SidebarView, { title: string; label: string; command: string
 
 export class Sidebar implements SidebarPort {
   private readonly tree: FileTree;
-  private readonly searchPanel: SearchPanel;
+  private readonly searchPanel: FolderSearchPanel;
   private readonly buttons: Record<SidebarView, HTMLButtonElement>;
   private readonly title = element("span", "sidebar-title");
   private readonly badge = element("span", "activity-badge");
@@ -105,7 +106,7 @@ export class Sidebar implements SidebarPort {
     header.append(this.title, collapse);
 
     this.tree = new FileTree(handlers);
-    this.searchPanel = new SearchPanel(handlers);
+    this.searchPanel = new FolderSearchPanel(handlers);
     panel.append(header, this.tree.element, this.searchPanel.element, commitPanel.element);
 
     attachSash(sash, panel, handlers, (collapsed) => {
@@ -127,6 +128,10 @@ export class Sidebar implements SidebarPort {
     this.hasFolder = folder !== null;
     this.tree.setRoot(folder);
     this.renderLayout();
+  }
+
+  showReplace(): void {
+    this.searchPanel.showReplace();
   }
 
   showView(view: SidebarView, focus: boolean): void {
@@ -415,144 +420,11 @@ function rowPath(event: MouseEvent): string | null {
   return row?.dataset.path ?? null;
 }
 
-/** Find in Files: a query box with options, and results grouped by file. */
-class SearchPanel {
-  readonly element = element("div", "search-panel");
-  private readonly input = document.createElement("input");
-  private readonly options: Record<"caseSensitive" | "wholeWord" | "regex", HTMLButtonElement>;
-  private readonly summary = element("div", "search-summary");
-  private readonly results = element("div", "search-results");
-  private timer: ReturnType<typeof setTimeout> | null = null;
-  /** Guards against an older, slower search overwriting a newer one. */
-  private generation = 0;
-
-  constructor(private readonly handlers: SidebarHandlers) {
-    this.input.className = "search-input";
-    this.input.placeholder = "Search";
-    this.input.spellcheck = false;
-    this.options = {
-      caseSensitive: toggle("Aa", "Match case"),
-      wholeWord: toggle("ab", "Match whole word"),
-      regex: toggle(".*", "Use regular expression"),
-    };
-    const box = element("div", "search-box");
-    box.append(this.input, this.options.caseSensitive, this.options.wholeWord, this.options.regex);
-    this.element.append(box, this.summary, this.results);
-
-    this.input.addEventListener("input", () => this.schedule());
-    this.input.addEventListener("keydown", (event) => {
-      if (event.key === "Enter") this.run();
-    });
-    for (const option of Object.values(this.options)) {
-      option.addEventListener("click", () => {
-        option.classList.toggle("active");
-        option.setAttribute("aria-pressed", String(option.classList.contains("active")));
-        this.run();
-      });
-    }
-    this.results.addEventListener("click", (event) => {
-      const row = (event.target as HTMLElement).closest<HTMLElement>("[data-path]");
-      if (row?.dataset.path === undefined) return;
-      const { path, line, column, length } = row.dataset;
-      handlers.openFile(
-        path,
-        line === undefined
-          ? undefined
-          : { line: Number(line), column: Number(column), length: Number(length) },
-      );
-    });
-  }
-
-  focus(): void {
-    this.input.focus();
-    this.input.select();
-  }
-
-  private schedule(): void {
-    if (this.timer !== null) clearTimeout(this.timer);
-    this.timer = setTimeout(() => this.run(), SEARCH_DELAY_MS);
-  }
-
-  private run(): void {
-    if (this.timer !== null) clearTimeout(this.timer);
-    this.timer = null;
-    const generation = ++this.generation;
-    const query: SearchQuery = {
-      pattern: this.input.value,
-      caseSensitive: this.options.caseSensitive.classList.contains("active"),
-      wholeWord: this.options.wholeWord.classList.contains("active"),
-      regex: this.options.regex.classList.contains("active"),
-    };
-    if (query.pattern === "") {
-      this.summary.textContent = "";
-      this.results.replaceChildren();
-      return;
-    }
-    this.summary.textContent = "Searching…";
-    this.handlers.search(query).then(
-      (results) => {
-        if (generation === this.generation) this.render(results);
-      },
-      (error: unknown) => {
-        if (generation !== this.generation) return;
-        this.summary.textContent = errorMessage(error);
-        this.results.replaceChildren();
-      },
-    );
-  }
-
-  private render(results: SearchResults): void {
-    const files = results.files.length;
-    this.summary.textContent =
-      results.matchCount === 0
-        ? "No results."
-        : `${results.matchCount} result${results.matchCount === 1 ? "" : "s"} in ${files} file${files === 1 ? "" : "s"}` +
-          (results.truncated ? " (stopped early; refine the search)" : "");
-
-    this.results.replaceChildren(
-      ...results.files.map((file) => {
-        const group = element("div", "search-file");
-        const header = element("div", "search-file-name");
-        header.dataset.path = file.path;
-        header.title = file.path;
-        header.textContent = file.relativePath;
-        group.append(header);
-        for (const match of file.matches) {
-          const row = element("div", "search-match");
-          row.dataset.path = file.path;
-          row.dataset.line = String(match.line);
-          row.dataset.column = String(match.column);
-          row.dataset.length = String(match.length);
-          const number = element("span", "search-line");
-          number.textContent = String(match.line);
-          const preview = element("span", "search-preview");
-          const positions = match.ranges.flatMap(([start, end]) =>
-            Array.from({ length: end - start }, (_, i) => start + i),
-          );
-          appendHighlighted(preview, match.preview, positions);
-          row.append(number, preview);
-          group.append(row);
-        }
-        return group;
-      }),
-    );
-  }
-}
-
 function element<K extends keyof HTMLElementTagNameMap>(
   tag: K,
   className?: string,
 ): HTMLElementTagNameMap[K] {
   const created = document.createElement(tag);
   if (className !== undefined) created.className = className;
-  return created;
-}
-
-function toggle(text: string, label: string): HTMLButtonElement {
-  const created = element("button", "search-option");
-  created.textContent = text;
-  created.title = label;
-  created.setAttribute("aria-label", label);
-  created.setAttribute("aria-pressed", "false");
   return created;
 }

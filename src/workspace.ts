@@ -14,6 +14,8 @@ export interface SidebarPort {
   setFolder(folder: string | null): void;
   showView(view: SidebarView, focus: boolean): void;
   setActivePath(path: string | null): void;
+  /** Opens the replace box of the search view. */
+  showReplace(): void;
   refresh(): void;
 }
 
@@ -144,6 +146,12 @@ export class Workspace {
 
   findInFiles(): Promise<void> {
     return this.setSidebarView("search", true);
+  }
+
+  async replaceInFiles(): Promise<void> {
+    await this.findInFiles();
+    // Without a folder there is no search view to open.
+    if (this.folder !== null) this.deps.sidebar.showReplace();
   }
 
   /** An activity bar button: shows its view, or collapses it if already shown. */

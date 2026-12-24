@@ -1,14 +1,19 @@
 //! Find in Files: a search across every text file in a folder, honouring
 //! `.gitignore`, with results shaped for display.
 
-use std::{fs, path::Path, path::PathBuf};
+use std::{
+    collections::HashMap,
+    fs,
+    hash::{DefaultHasher, Hash, Hasher},
+    path::{Path, PathBuf},
+};
 
 use regex::{Regex, RegexBuilder};
 use serde::{Deserialize, Serialize};
 
 use crate::{
     error::{AppError, Result},
-    workspace,
+    files, workspace,
 };
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -19,6 +24,8 @@ pub struct SearchQuery {
     /// Treat `pattern` as a regular expression instead of literal text.
     pub regex: bool,
     pub whole_word: bool,
+    /// What the matches would become; set to preview a replacement.
+    pub replacement: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -53,6 +60,10 @@ pub struct LineMatch {
     pub preview: String,
     /// `[start, end)` of each match within `preview`.
     pub ranges: Vec<[u32; 2]>,
+    /// Identifies the line's text, so a replacement can tell that it changed.
+    pub hash: String,
+    /// The preview after replacing, when the query has a replacement.
+    pub after: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -87,7 +98,18 @@ pub fn search(root: &Path, query: &SearchQuery, limits: Limits) -> Result<Search
             continue;
         };
         let remaining = limits.max_matches - results.match_count;
-        let (matches, count, cut) = search_text(&text, &regex, remaining, limits.max_preview_chars);
+        let (mut matches, count, cut) =
+            search_text(&text, &regex, remaining, limits.max_preview_chars);
+        if let Some(replacement) = &query.replacement {
+            preview_replacement(
+                &text,
+                &mut matches,
+                &regex,
+                replacement,
+                query.regex,
+                limits,
+            );
+        }
         if !matches.is_empty() {
             results.files.push(FileMatches {
                 path: entry.path().to_path_buf(),
@@ -171,7 +193,209 @@ fn line_match(index: usize, line: &str, ranges: &[(usize, usize)], max_chars: us
         length: utf16_len(&line[first_start..first_end]),
         preview,
         ranges: preview_ranges,
+        hash: line_hash(line),
+        after: None,
     }
+}
+
+/// Stable while the app runs, which is as long as a preview lives.
+fn line_hash(line: &str) -> String {
+    let mut hasher = DefaultHasher::new();
+    line.hash(&mut hasher);
+    format!("{:016x}", hasher.finish())
+}
+
+/// A line without its ending, and the ending, as `str::lines` divides them.
+fn split_ending(line: &str) -> (&str, &str) {
+    let body = match line.strip_suffix('\n') {
+        Some(rest) => rest.strip_suffix('\r').unwrap_or(rest),
+        None => line,
+    };
+    (body, &line[body.len()..])
+}
+
+/// `line` with every match replaced, and how many there were. In a regex
+/// replacement `$1` is the first group; a literal one is taken as typed.
+fn replace_line(line: &str, regex: &Regex, replacement: &str, expand: bool) -> (String, usize) {
+    let mut out = String::with_capacity(line.len());
+    let (mut end, mut count) = (0, 0);
+    for found in regex.captures_iter(line) {
+        let Some(whole) = found.get(0).filter(|whole| !whole.is_empty()) else {
+            continue;
+        };
+        out.push_str(&line[end..whole.start()]);
+        if expand {
+            found.expand(replacement, &mut out);
+        } else {
+            out.push_str(replacement);
+        }
+        end = whole.end();
+        count += 1;
+    }
+    out.push_str(&line[end..]);
+    (out, count)
+}
+
+fn preview_replacement(
+    text: &str,
+    matches: &mut [LineMatch],
+    regex: &Regex,
+    replacement: &str,
+    expand: bool,
+    limits: Limits,
+) {
+    let lines: Vec<&str> = text.lines().collect();
+    for found in matches {
+        let Some(line) = lines.get(found.line as usize - 1) else {
+            continue;
+        };
+        let (changed, _) = replace_line(line, regex, replacement, expand);
+        // Cut where the old line was, so the two previews line up.
+        let at = byte_of_utf16(line, found.column);
+        let start = at.min(changed.len());
+        let start = (0..=start).rev().find(|&i| changed.is_char_boundary(i));
+        let start = start.unwrap_or(0);
+        let (preview, _) = make_preview(&changed, &[(start, start)], limits.max_preview_chars);
+        found.after = Some(preview);
+    }
+}
+
+fn byte_of_utf16(line: &str, column: u32) -> usize {
+    let mut units = 0;
+    for (index, char) in line.char_indices() {
+        if units >= column {
+            return index;
+        }
+        units += to_u32(char.len_utf16());
+    }
+    line.len()
+}
+
+/// A previewed line the user chose to change.
+#[derive(Debug, Clone, Deserialize)]
+pub struct ChosenLine {
+    pub line: u32,
+    pub hash: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Replaced {
+    pub text: String,
+    /// Matches replaced.
+    pub count: usize,
+    /// Chosen lines left alone because they are no longer what was previewed.
+    pub changed: usize,
+}
+
+/// Replaces the matches on the chosen lines of `text`, keeping line endings.
+pub fn replace_text(
+    text: &str,
+    query: &SearchQuery,
+    replacement: &str,
+    chosen: &[ChosenLine],
+) -> Result<Replaced> {
+    let regex = build_regex(query)?;
+    let mut wanted: HashMap<u32, &str> = chosen.iter().map(|c| (c.line, c.hash.as_str())).collect();
+    let mut out = String::with_capacity(text.len());
+    let mut count = 0;
+    for (index, line) in text.split_inclusive('\n').enumerate() {
+        let (body, ending) = split_ending(line);
+        let number = to_u32(index + 1);
+        if wanted.get(&number) == Some(&line_hash(body).as_str()) {
+            let (changed, found) = replace_line(body, &regex, replacement, query.regex);
+            out.push_str(&changed);
+            out.push_str(ending);
+            count += found;
+            wanted.remove(&number);
+        } else {
+            out.push_str(line);
+        }
+    }
+    Ok(Replaced {
+        text: out,
+        count,
+        changed: wanted.len(),
+    })
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ChosenFile {
+    pub path: PathBuf,
+    pub lines: Vec<ChosenLine>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Skipped {
+    pub path: PathBuf,
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReplaceReport {
+    /// Matches replaced, and the files they were in.
+    pub count: usize,
+    pub files: usize,
+    pub skipped: Vec<Skipped>,
+}
+
+/// Rewrites files on disk, each in the encoding it has. A file that cannot be
+/// changed safely is reported and left as it is; the others still go ahead.
+pub fn replace_files(
+    query: &SearchQuery,
+    replacement: &str,
+    files: &[ChosenFile],
+    limits: Limits,
+) -> Result<ReplaceReport> {
+    // A bad pattern fails as a whole, before any file is touched.
+    build_regex(query)?;
+    let mut report = ReplaceReport::default();
+    for file in files {
+        match replace_file(query, replacement, file, limits) {
+            Ok((count, changed)) => {
+                report.count += count;
+                report.files += usize::from(count > 0);
+                if changed > 0 {
+                    report.skipped.push(Skipped {
+                        path: file.path.clone(),
+                        reason: format!("{changed} line(s) changed since the search"),
+                    });
+                }
+            }
+            Err(reason) => report.skipped.push(Skipped {
+                path: file.path.clone(),
+                reason,
+            }),
+        }
+    }
+    Ok(report)
+}
+
+fn replace_file(
+    query: &SearchQuery,
+    replacement: &str,
+    file: &ChosenFile,
+    limits: Limits,
+) -> std::result::Result<(usize, usize), String> {
+    let meta = fs::metadata(&file.path).map_err(|err| err.to_string())?;
+    if meta.permissions().readonly() {
+        return Err("it is read-only".into());
+    }
+    if meta.len() > limits.max_file_bytes {
+        return Err("it is too large".into());
+    }
+    let bytes = fs::read(&file.path).map_err(|err| err.to_string())?;
+    let decoded = crate::encoding::detect(&bytes);
+    if decoded.encoding == crate::encoding::BINARY {
+        return Err("it is not text any more".into());
+    }
+    let result = replace_text(&decoded.content, query, replacement, &file.lines)
+        .map_err(|err| err.to_string())?;
+    if result.text != decoded.content {
+        files::write_encoded(&file.path, &result.text, &decoded.encoding, decoded.bom)
+            .map_err(|err| err.to_string())?;
+    }
+    Ok((result.count, result.changed))
 }
 
 /// Characters of context kept before the first match in a shortened line.
@@ -329,6 +553,117 @@ mod tests {
                 ("utf32.txt".into(), 2, 0),
             ]
         );
+    }
+
+    fn replacing(pattern: &str, replacement: &str) -> SearchQuery {
+        SearchQuery {
+            replacement: Some(replacement.into()),
+            ..query(pattern)
+        }
+    }
+
+    /// Every previewed line of `results`, chosen.
+    fn chosen(results: &SearchResults) -> Vec<ChosenFile> {
+        results
+            .files
+            .iter()
+            .map(|file| ChosenFile {
+                path: file.path.clone(),
+                lines: file
+                    .matches
+                    .iter()
+                    .map(|m| ChosenLine {
+                        line: m.line,
+                        hash: m.hash.clone(),
+                    })
+                    .collect(),
+            })
+            .collect()
+    }
+
+    fn replace_all(dir: &tempfile::TempDir, query: &SearchQuery) -> ReplaceReport {
+        let found = search(dir.path(), query, Limits::default()).unwrap();
+        let replacement = query.replacement.as_deref().unwrap();
+        replace_files(query, replacement, &chosen(&found), Limits::default()).unwrap()
+    }
+
+    #[test]
+    fn replaces_keeping_line_endings_encoding_and_mark() {
+        let wide = crate::encoding::encode("old\r\nkeep old\r\n", "UTF-16LE", true).unwrap();
+        let cyrillic =
+            crate::encoding::encode(&"старое слово здесь\n".repeat(9), "windows-1251", false)
+                .unwrap();
+        let dir = folder(&[("a.txt", &wide), ("b.txt", &cyrillic)]);
+        let report = replace_all(&dir, &replacing("old", "new"));
+        assert_eq!((report.count, report.files), (2, 1));
+        assert_eq!(
+            fs::read(dir.path().join("a.txt")).unwrap(),
+            crate::encoding::encode("new\r\nkeep new\r\n", "UTF-16LE", true).unwrap()
+        );
+
+        let report = replace_all(&dir, &replacing("старое", "новое"));
+        assert_eq!(report.count, 9);
+        let bytes = fs::read(dir.path().join("b.txt")).unwrap();
+        assert_eq!(crate::encoding::detect(&bytes).encoding, "windows-1251");
+    }
+
+    #[test]
+    fn regex_replacements_use_groups_and_literal_ones_do_not() {
+        let dir = folder(&[("a.txt", b"key=value key=other")]);
+        let regex = SearchQuery {
+            regex: true,
+            ..replacing(r"(\w+)=(\w+)", "$2=$1")
+        };
+        let found = search(dir.path(), &regex, Limits::default()).unwrap();
+        assert_eq!(
+            found.files[0].matches[0].after.as_deref(),
+            Some("value=key other=key")
+        );
+        let literal = replacing("key", "$1");
+        replace_all(&dir, &literal);
+        assert_eq!(
+            fs::read_to_string(dir.path().join("a.txt")).unwrap(),
+            "$1=value $1=other"
+        );
+    }
+
+    #[test]
+    fn leaves_lines_that_changed_or_were_not_chosen() {
+        let query = replacing("x", "y");
+        let dir = folder(&[("a.txt", b"x one\nx two\nx three\n")]);
+        let found = search(dir.path(), &query, Limits::default()).unwrap();
+        let mut files = chosen(&found);
+        files[0].lines.remove(0);
+        fs::write(dir.path().join("a.txt"), "x one\nx 2\nx three\n").unwrap();
+        let report = replace_files(&query, "y", &files, Limits::default()).unwrap();
+        assert_eq!(report.count, 1);
+        assert_eq!(report.skipped.len(), 1);
+        assert_eq!(
+            fs::read_to_string(dir.path().join("a.txt")).unwrap(),
+            "x one\nx 2\ny three\n"
+        );
+    }
+
+    #[test]
+    fn reports_files_it_cannot_write_and_does_the_rest() {
+        let latin =
+            crate::encoding::encode(&"café old crème\n".repeat(9), "windows-1252", false).unwrap();
+        let dir = folder(&[("a.txt", &latin), ("b.txt", b"old"), ("c.txt", b"old")]);
+        let locked = dir.path().join("c.txt");
+        let mut permissions = fs::metadata(&locked).unwrap().permissions();
+        permissions.set_readonly(true);
+        fs::set_permissions(&locked, permissions.clone()).unwrap();
+
+        // windows-1252 has no Cyrillic.
+        let report = replace_all(&dir, &replacing("old", "новый"));
+
+        assert_eq!((report.count, report.files), (1, 1));
+        assert_eq!(report.skipped.len(), 2);
+        assert_eq!(fs::read(dir.path().join("a.txt")).unwrap(), latin);
+        assert_eq!(fs::read(&locked).unwrap(), b"old");
+        #[allow(clippy::permissions_set_readonly_false)]
+        permissions.set_readonly(false);
+        fs::set_permissions(&locked, permissions).unwrap();
     }
 
     #[test]

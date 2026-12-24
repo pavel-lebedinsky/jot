@@ -10,6 +10,8 @@ export interface ScenarioTab {
 export interface Scenario {
   theme: "light" | "dark";
   tabs: ScenarioTab[];
+  /** Makes it a folder window with the search view open. */
+  folder?: boolean;
 }
 
 declare global {

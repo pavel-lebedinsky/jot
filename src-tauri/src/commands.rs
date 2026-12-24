@@ -486,3 +486,25 @@ pub fn set_shortcuts(
         crate::menu::refresh(&app);
     }
 }
+
+/// Replaces on the chosen lines of a text the window has open.
+#[tauri::command]
+pub async fn replace_text(
+    text: String,
+    query: SearchQuery,
+    replacement: String,
+    lines: Vec<search::ChosenLine>,
+) -> Result<search::Replaced> {
+    blocking(move || search::replace_text(&text, &query, &replacement, &lines)).await
+}
+
+/// Replaces on the chosen lines of files that are not open.
+#[tauri::command]
+pub async fn replace_files(
+    query: SearchQuery,
+    replacement: String,
+    files: Vec<search::ChosenFile>,
+) -> Result<search::ReplaceReport> {
+    blocking(move || search::replace_files(&query, &replacement, &files, search::Limits::default()))
+        .await
+}

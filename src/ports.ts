@@ -20,6 +20,10 @@ import type {
   RestoredSession,
   SearchQuery,
   SearchResults,
+  ChosenFile,
+  ChosenLine,
+  Replaced,
+  ReplaceReport,
   ViewState,
 } from "./core/types";
 
@@ -43,6 +47,19 @@ export interface Backend {
   listDir(path: string): Promise<DirEntry[]>;
   listFiles(root: string): Promise<FileList>;
   searchFiles(root: string, query: SearchQuery): Promise<SearchResults>;
+  /** Replaces on the chosen lines of `text`. */
+  replaceText(
+    text: string,
+    query: SearchQuery,
+    replacement: string,
+    lines: ChosenLine[],
+  ): Promise<Replaced>;
+  /** Replaces on the chosen lines of files on disk. */
+  replaceFiles(
+    query: SearchQuery,
+    replacement: string,
+    files: ChosenFile[],
+  ): Promise<ReplaceReport>;
   settingsPath(): Promise<string>;
   /** Gives the menu its shortcuts, by command id. */
   setShortcuts(shortcuts: Readonly<Record<string, string>>): Promise<void>;

@@ -128,6 +128,8 @@ pub fn run() {
             commands::list_dir,
             commands::list_files,
             commands::search_files,
+            commands::replace_text,
+            commands::replace_files,
             commands::restore_session,
             commands::save_manifest,
             commands::save_buffer,

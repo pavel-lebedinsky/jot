@@ -131,6 +131,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
             &separator()?,
             &item("find", "Find…")?,
             &item("find_in_files", "Find in Files…")?,
+            &item("replace_in_files", "Replace in Files…")?,
         ],
     )?;
 

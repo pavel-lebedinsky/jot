@@ -32,6 +32,7 @@ export const PRESETS: Record<KeymapName, Partial<Record<CommandId, string>>> = {
     command_palette: "Shift+CmdOrCtrl+A",
     show_files: "CmdOrCtrl+1",
     git_push: "Shift+CmdOrCtrl+K",
+    replace_in_files: "Shift+CmdOrCtrl+R",
     git_pull: "CmdOrCtrl+T",
     git_log: "CmdOrCtrl+9",
     next_change: "Ctrl+Alt+Shift+Down",

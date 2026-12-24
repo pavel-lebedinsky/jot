@@ -129,8 +129,14 @@ window closes:
 | Go to Line                                                              | Cmd+L       |
 | Find / replace in the current file                                      | Cmd+F       |
 | Find in Files: case, whole-word and regex options; honours `.gitignore` | Cmd+Shift+F |
+| Replace in Files: preview each line, leave any out, then Replace All    | Cmd+Shift+H |
 | Toggle the sidebar (file tree or search)                                | Cmd+\\      |
 | Show the file tree                                                      | Cmd+Shift+E |
+
+**Replace in Files** changes files that are open in tabs in the editor and leaves them unsaved;
+other files are rewritten on disk, each keeping its encoding and line endings. It cannot be
+undone for those, except through Git. Lines that changed since the search are left alone. In a
+regex replacement `$1` is the first group (write `${1}` before letters or digits).
 
 The sidebar belongs to **folder windows**; a window without a folder is a plain editor with
 no sidebar, and Toggle Sidebar, Show Files and Find in Files offer to open a folder instead.
@@ -546,8 +552,7 @@ shortcuts and the command palette cannot drift apart.
   text, so blame shows every line of a non-UTF-8 file as changed. EBCDIC is not supported.
 - One folder per window; the same file open in two windows is not kept in sync between them.
 - `jot diff` / `jot merge` from the command line are not available on Windows yet.
-- No replace in files, no Git integration, no language-server features (go to definition,
-  diagnostics).
+- No language-server features (go to definition, diagnostics).
 - Release work for other platforms: code signing and notarization (macOS), installers and
   signing (Windows), AppImage/deb testing (Linux), auto-update, and a single-instance lock so
   `jot file` reuses the running app on Linux and Windows.

@@ -115,6 +115,8 @@ export interface SearchQuery {
   caseSensitive: boolean;
   regex: boolean;
   wholeWord: boolean;
+  /** What the matches would become; set to preview a replacement. */
+  replacement?: string;
 }
 
 /** Positions are UTF-16 offsets, like JavaScript strings and the editor. */
@@ -124,12 +126,46 @@ export interface LineMatch {
   length: number;
   preview: string;
   ranges: [number, number][];
+  /** Identifies the line's text. */
+  hash: string;
+  /** The preview after replacing. */
+  after?: string | null;
 }
 
 export interface FileMatches {
   path: string;
   relativePath: string;
   matches: LineMatch[];
+}
+
+/** A previewed line the user chose to change. */
+export interface ChosenLine {
+  line: number;
+  hash: string;
+}
+
+export interface ChosenFile {
+  path: string;
+  lines: ChosenLine[];
+}
+
+/** The outcome of replacing in a text. */
+export interface Replaced {
+  text: string;
+  count: number;
+  /** Chosen lines no longer as they were previewed. */
+  changed: number;
+}
+
+export interface Skipped {
+  path: string;
+  reason: string;
+}
+
+export interface ReplaceReport {
+  count: number;
+  files: number;
+  skipped: Skipped[];
 }
 
 export interface SearchResults {

@@ -333,6 +333,82 @@ input {
   text-decoration: underline;
 }
 
+/* -------------------------------------------------- replace in files -- */
+
+.search-top {
+  display: flex;
+  align-items: flex-start;
+}
+
+.search-fields {
+  flex: 1;
+  min-width: 0;
+}
+
+.search-expand {
+  flex: none;
+  width: 18px;
+  min-width: 0;
+  margin: 8px 0 0 4px;
+  padding: 0;
+}
+
+.search-expand[aria-expanded="true"] > * {
+  transform: rotate(90deg);
+}
+
+.search-replace {
+  display: flex;
+  align-items: center;
+  padding-right: 8px;
+}
+
+.search-replace[hidden] {
+  display: none;
+}
+
+.search-replace .search-box {
+  flex: 1;
+  min-width: 0;
+}
+
+.search-dismiss {
+  float: right;
+  height: 16px;
+  min-width: 0;
+  padding: 0 4px;
+  line-height: 14px;
+  opacity: 0.6;
+}
+
+.search-dismiss:hover {
+  opacity: 1;
+}
+
+.search-match:has(.search-after) .search-preview {
+  text-decoration: line-through;
+  opacity: 0.7;
+}
+
+.search-match:has(.search-after) {
+  flex-wrap: wrap;
+  row-gap: 0;
+}
+
+.search-match:has(.search-after) .search-preview {
+  flex: 1;
+  min-width: 0;
+}
+
+.search-after {
+  flex-basis: 100%;
+  padding-left: calc(2.5em + 8px);
+  font-family: var(--editor-font);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: pre;
+}
+
 /* ----------------------------------------------------------- minimap -- */
 
 /* The text stops short of the map, and the map short of the scrollbar, which

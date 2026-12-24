@@ -45,6 +45,11 @@ export const COMMANDS = [
   { id: "redo", title: "Edit: Redo", shortcut: "Shift+CmdOrCtrl+Z" },
   { id: "find", title: "Edit: Find…", shortcut: "CmdOrCtrl+F" },
   { id: "find_in_files", title: "Edit: Find in Files…", shortcut: "Shift+CmdOrCtrl+F" },
+  {
+    id: "replace_in_files",
+    title: "Edit: Replace in Files…",
+    shortcut: "Shift+CmdOrCtrl+H",
+  },
   { id: "quick_open", title: "Go: Go to File…", shortcut: "CmdOrCtrl+P" },
   { id: "go_to_line", title: "Go: Go to Line…", shortcut: "CmdOrCtrl+L" },
   { id: "next_change", title: "Go: Next Change", shortcut: "Alt+CmdOrCtrl+Down" },

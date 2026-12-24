@@ -72,6 +72,7 @@ export function createCommandHandlers(deps: HandlerDeps): CommandHandlers {
       editor.find();
     },
     find_in_files: () => workspace.findInFiles(),
+    replace_in_files: () => workspace.replaceInFiles(),
     quick_open: () => workspace.quickOpen(),
     go_to_line: () => {
       markdown.showText();

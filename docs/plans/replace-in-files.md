@@ -52,3 +52,9 @@ Commit panel; elsewhere the confirmation says they cannot be undone.
 
 - Should Replace All save open tabs too? Planned: no.
 - Is a preview line per match enough, or do you want a full diff per file? Planned: per line.
+
+## State
+
+Built. Differences from the design above: lines (not single matches) are chosen or left out; each
+previewed line is checked by a fingerprint of its text instead of the file's time, which covers
+open tabs too; the Rust part is in `search.rs`.

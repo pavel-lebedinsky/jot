@@ -103,3 +103,21 @@ test("the find panel and the minimap keep clear of each other", async ({ page })
   expect(panel.bottom).toBeLessThanOrEqual(host.bottom);
   expect(panel.y >= map.bottom - 0.5 || panel.bottom <= map.y + 0.5).toBe(true);
 });
+
+test("replace in files fits in the sidebar", async ({ page }) => {
+  await open(page, { theme: "dark", tabs: [TABS.text], folder: true });
+  await page.evaluate(() => window.menu("replace_in_files"));
+  const fields = page.locator(".search-panel input");
+  await fields.first().fill("old");
+  await fields.last().fill("new");
+  await expect(page.locator(".search-after")).toBeVisible();
+  const sidebar = await box(page.locator("#sidebar"));
+  for (const selector of [".search-replace button", ".search-match .search-dismiss"]) {
+    const found = await box(page.locator(selector));
+    expect(found.right, selector).toBeLessThanOrEqual(sidebar.right);
+  }
+  // The new text goes under the old.
+  const before = await box(page.locator(".search-match .search-preview"));
+  const after = await box(page.locator(".search-after"));
+  expect(after.y).toBeGreaterThanOrEqual(before.bottom - 0.5);
+});

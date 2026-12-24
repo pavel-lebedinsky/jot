@@ -48,6 +48,7 @@ import { Sidebar } from "./ui/sidebar";
 import { Formats } from "./formats";
 import { useKeymap } from "./core/keymaps";
 import { labelShortcuts } from "./ui/shortcutlabels";
+import { Replace } from "./replace";
 import { StatusBar } from "./ui/statusbar";
 import { CompareView } from "./ui/compareview";
 import { TabBar } from "./ui/tabbar";
@@ -219,11 +220,23 @@ async function main(): Promise<void> {
       if (items.length > 0) void tauriContextMenu.show(items);
     },
   });
+  const replace: Replace = new Replace({
+    app,
+    editor,
+    backend,
+    dialogs,
+    onWritten: () => {
+      void app.checkDisk();
+      void git.refresh();
+    },
+  });
+
   const sidebar: Sidebar = new Sidebar(
     { activityBar: element("activitybar"), panel: element("sidebar"), sash: element("sash") },
     {
       listDir: (path) => backend.listDir(path),
       search: (query) => workspace.search(query),
+      replaceAll: (request) => replace.all(request),
       openFile: (path, location) => void app.openPath(path, location),
       showContextMenu: (selection) =>
         void tauriContextMenu.show(

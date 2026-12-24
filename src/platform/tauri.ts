@@ -40,6 +40,10 @@ export const tauriBackend: Backend = {
   listDir: (path) => invoke<DirEntry[]>("list_dir", { path }),
   listFiles: (root) => invoke<FileList>("list_files", { root }),
   searchFiles: (root, query: SearchQuery) => invoke<SearchResults>("search_files", { root, query }),
+  replaceText: (text, query, replacement, lines) =>
+    invoke("replace_text", { text, query, replacement, lines }),
+  replaceFiles: (query, replacement, files) =>
+    invoke("replace_files", { query, replacement, files }),
   settingsPath: () => invoke<string>("settings_path"),
   setShortcuts: (shortcuts) => invoke("set_shortcuts", { shortcuts }),
   takeLaunchPaths: () => invoke<string[]>("take_launch_paths"),
