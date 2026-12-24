@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { App } from "./app";
+import { DEFAULT_WORKSPACE } from "./core/types";
 import type { TabView } from "./ports";
 import { FakeBackend, FakeEditor, fakeDialogs, type FakeDialogs } from "./testing/fakes";
 
@@ -601,5 +602,48 @@ describe("files that are not plain UTF-8", () => {
     backend.writeFile = () => Promise.reject(new Error("no such character"));
     await app.saveWithEncoding({ encoding: "windows-1251", bom: false });
     expect(app.activeFormat?.encoding).toBe("UTF-8");
+  });
+});
+
+describe("a session with two panes", () => {
+  it("is restored and saved as it was", async () => {
+    const backend = new FakeBackend();
+    const editor = new FakeEditor();
+    const app = new App({
+      backend,
+      editor,
+      dialogs: fakeDialogs(),
+      tabBar: { render: () => {} },
+      statusBar: { render: () => {} },
+      window: { setTitle: () => {} },
+    });
+    const tab = (id: string, pane?: 1) => ({
+      id,
+      path: null,
+      content: id,
+      dirty: true,
+      diskModified: null,
+      selection: null,
+      scrollAnchor: null,
+      ...(pane && { pane }),
+    });
+    backend.restoreSession = () =>
+      Promise.resolve({
+        tabs: [tab("a"), tab("b", 1), tab("c", 1)],
+        activeTabId: "c",
+        otherActiveTabId: "a",
+        workspace: DEFAULT_WORKSPACE,
+      });
+
+    await app.start();
+    await app.flush();
+
+    const saved = backend.manifests.at(-1);
+    expect(saved?.tabs.map((t) => [t.id, t.pane])).toEqual([
+      ["a", undefined],
+      ["b", 1],
+      ["c", 1],
+    ]);
+    expect([saved?.activeTabId, saved?.otherActiveTabId]).toEqual(["c", "a"]);
   });
 });

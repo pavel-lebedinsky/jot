@@ -13,9 +13,13 @@ export interface Tab extends DiskTracked {
   markdownMode: MarkdownMode;
   /** What the file is read and written as. */
   format: TextFormat;
+  /** Which side of a split view the tab is in; 0 when not split. */
+  readonly pane: Pane;
 }
 
-export type TabPatch = Partial<Omit<Tab, "id">>;
+export type Pane = 0 | 1;
+
+export type TabPatch = Partial<Omit<Tab, "id" | "pane">>;
 
 export interface NewTab {
   id?: string;
@@ -25,12 +29,19 @@ export interface NewTab {
   version?: FileVersion | null;
   markdownMode?: MarkdownMode | null;
   format?: TextFormat;
+  /** The focused pane if not given. */
+  pane?: Pane;
 }
 
-/** Ordered list of tabs plus which one is active. Pure state, no I/O. */
+/**
+ * The open tabs, in order, each in one of two panes. Each pane has an active
+ * tab and one pane has the focus; with everything in the first it is a plain
+ * list. The second pane is never the only one with tabs. Pure state, no I/O.
+ */
 export class TabList {
-  private readonly tabs: Tab[] = [];
-  private activeTabId: string | null = null;
+  private tabs: Tab[] = [];
+  private actives: [string | null, string | null] = [null, null];
+  private focus: Pane = 0;
 
   constructor(private readonly newId: () => string = () => crypto.randomUUID()) {}
 
@@ -38,12 +49,31 @@ export class TabList {
     return this.tabs;
   }
 
+  /** The tabs of one pane, in order. */
+  in(pane: Pane): readonly Readonly<Tab>[] {
+    return this.tabs.filter((tab) => tab.pane === pane);
+  }
+
+  get split(): boolean {
+    return this.tabs.some((tab) => tab.pane === 1);
+  }
+
+  get focusedPane(): Pane {
+    return this.focus;
+  }
+
+  /** The active tab of the focused pane. */
   get activeId(): string | null {
-    return this.activeTabId;
+    return this.actives[this.focus];
   }
 
   get active(): Readonly<Tab> | undefined {
-    return this.activeTabId === null ? undefined : this.get(this.activeTabId);
+    const id = this.activeId;
+    return id === null ? undefined : this.get(id);
+  }
+
+  activeIn(pane: Pane): string | null {
+    return this.actives[pane];
   }
 
   get(id: string): Readonly<Tab> | undefined {
@@ -54,7 +84,7 @@ export class TabList {
     return this.tabs.find((tab) => tab.path === path);
   }
 
-  /** Appends a tab. The first tab added becomes active. */
+  /** Appends a tab. The first tab of a pane becomes its active one. */
   add(spec: NewTab): Readonly<Tab> {
     const id = spec.id ?? this.newId();
     if (this.get(id)) throw new Error(`duplicate tab id ${id}`);
@@ -67,51 +97,76 @@ export class TabList {
       version: spec.version ?? null,
       markdownMode: spec.markdownMode ?? "source",
       format: spec.format ?? PLAIN,
+      pane: spec.pane ?? this.focus,
     };
     this.tabs.push(tab);
-    this.activeTabId ??= id;
+    this.actives[tab.pane] ??= id;
     return tab;
   }
 
   /**
-   * Removes a tab and returns the id that is active afterwards. Closing the
-   * active tab activates its right neighbour, or the left one at the end.
+   * Removes a tab and returns the id that is active afterwards. Closing a
+   * pane's active tab activates its right neighbour there, or the left one at
+   * the end; closing its last tab closes the pane.
    */
   remove(id: string): string | null {
-    const index = this.indexOf(id);
-    this.tabs.splice(index, 1);
-    if (this.activeTabId === id) {
-      const neighbour = this.tabs[Math.min(index, this.tabs.length - 1)];
-      this.activeTabId = neighbour?.id ?? null;
-    }
-    return this.activeTabId;
+    this.take(id);
+    this.collapse();
+    return this.activeId;
   }
 
+  /** Activates a tab and gives its pane the focus. */
   activate(id: string): void {
-    this.activeTabId = this.require(id).id;
+    const tab = this.require(id);
+    this.focus = tab.pane;
+    this.actives[tab.pane] = tab.id;
+  }
+
+  /** Moves a tab to the end of `pane`, and follows it there. */
+  moveToPane(id: string, pane: Pane): void {
+    const tab = this.require(id);
+    if (tab.pane === pane) return;
+    this.take(id);
+    this.tabs.push({ ...tab, pane });
+    this.activate(id);
+    this.collapse();
   }
 
   update(id: string, patch: TabPatch): void {
     Object.assign(this.require(id), patch);
   }
 
-  /** The id `offset` places from the active tab, wrapping around. */
+  /** The id `offset` places from the active tab in its pane, wrapping around. */
   neighbourOfActive(offset: number): string | null {
-    if (this.activeTabId === null) return null;
-    const count = this.tabs.length;
-    const index = this.indexOf(this.activeTabId);
-    return this.tabs[(((index + offset) % count) + count) % count]?.id ?? null;
+    const id = this.activeId;
+    if (id === null) return null;
+    const pane = this.in(this.focus);
+    const count = pane.length;
+    const index = pane.findIndex((tab) => tab.id === id);
+    return pane[(((index + offset) % count) + count) % count]?.id ?? null;
+  }
+
+  private take(id: string): void {
+    const { pane } = this.require(id);
+    const before = this.in(pane).findIndex((tab) => tab.id === id);
+    this.tabs = this.tabs.filter((tab) => tab.id !== id);
+    if (this.actives[pane] !== id) return;
+    const left = this.in(pane);
+    this.actives[pane] = left[Math.min(before, left.length - 1)]?.id ?? null;
+  }
+
+  /** With one pane empty, what is left is the whole view. */
+  private collapse(): void {
+    if (this.in(0).length === 0 && this.split) {
+      this.tabs = this.tabs.map((tab) => ({ ...tab, pane: 0 }));
+      this.actives = [this.actives[1], null];
+    }
+    if (this.in(this.focus).length === 0) this.focus = 0;
   }
 
   private require(id: string): Tab {
     const tab = this.tabs.find((candidate) => candidate.id === id);
     if (!tab) throw new Error(`unknown tab id ${id}`);
     return tab;
-  }
-
-  private indexOf(id: string): number {
-    const index = this.tabs.findIndex((tab) => tab.id === id);
-    if (index === -1) throw new Error(`unknown tab id ${id}`);
-    return index;
   }
 }

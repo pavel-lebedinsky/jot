@@ -66,6 +66,9 @@ pub struct TabRecord {
     pub encoding: Option<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub bom: bool,
+    /// 1 for a tab in the second pane of a split view.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pane: Option<u8>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -120,6 +123,9 @@ pub struct Manifest {
     pub active_tab_id: Option<String>,
     #[serde(default)]
     pub workspace: WorkspaceState,
+    /// The tab shown by the pane without the focus.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub other_active_tab_id: Option<String>,
 }
 
 impl Manifest {
@@ -130,6 +136,7 @@ impl Manifest {
             version: MANIFEST_VERSION,
             tabs: Vec::new(),
             active_tab_id: None,
+            other_active_tab_id: None,
             workspace: WorkspaceState {
                 folder,
                 sidebar_visible,
@@ -167,6 +174,8 @@ pub struct RestoredTab {
     pub markdown_mode: Option<MarkdownMode>,
     pub encoding: Option<String>,
     pub bom: bool,
+    /// 1 for a tab in the second pane of a split view.
+    pub pane: Option<u8>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
@@ -175,6 +184,8 @@ pub struct RestoredSession {
     pub tabs: Vec<RestoredTab>,
     pub active_tab_id: Option<String>,
     pub workspace: WorkspaceState,
+    /// The tab shown by the pane without the focus.
+    pub other_active_tab_id: Option<String>,
 }
 
 pub struct SessionStore {
@@ -240,6 +251,9 @@ impl SessionStore {
         let active_tab_id = manifest
             .active_tab_id
             .filter(|id| tabs.iter().any(|tab| &tab.id == id));
+        let other_active_tab_id = manifest
+            .other_active_tab_id
+            .filter(|id| tabs.iter().any(|tab| &tab.id == id));
         let mut workspace = manifest.workspace;
         if workspace
             .folder
@@ -252,6 +266,7 @@ impl SessionStore {
         RestoredSession {
             tabs,
             active_tab_id,
+            other_active_tab_id,
             workspace,
         }
     }
@@ -289,6 +304,7 @@ impl SessionStore {
                 disk_modified: None,
                 version: Some(version),
                 markdown_mode: tab.markdown_mode,
+                pane: tab.pane,
                 encoding: None,
                 bom: false,
             });
@@ -325,6 +341,7 @@ impl SessionStore {
             disk_modified,
             version: None,
             markdown_mode: tab.markdown_mode,
+            pane: tab.pane,
             encoding: format.0,
             bom: format.1,
         })
@@ -353,12 +370,14 @@ impl SessionStore {
                     markdown_mode: None,
                     encoding: None,
                     bom: false,
+                    pane: None,
                 })
             })
             .collect();
         tabs.sort_by(|a, b| a.id.cmp(&b.id));
         RestoredSession {
             active_tab_id: tabs.first().map(|tab| tab.id.clone()),
+            other_active_tab_id: None,
             tabs,
             workspace: WorkspaceState::default(),
         }
@@ -488,6 +507,7 @@ mod tests {
             markdown_mode: None,
             encoding: None,
             bom: false,
+            pane: None,
         }
     }
 
@@ -496,6 +516,7 @@ mod tests {
             version: MANIFEST_VERSION,
             tabs,
             active_tab_id: active.map(String::from),
+            other_active_tab_id: None,
             workspace: WorkspaceState::default(),
         }
     }
@@ -504,6 +525,23 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let store = SessionStore::new(dir.path().join("session"));
         (dir, store)
+    }
+
+    #[test]
+    fn keeps_which_pane_each_tab_is_in() {
+        let (_dir, store) = store();
+        let mut right = tab("b", None, true);
+        right.pane = Some(1);
+        store.save_buffer("a", "left").unwrap();
+        store.save_buffer("b", "right").unwrap();
+        let mut saved = manifest(vec![tab("a", None, true), right], Some("b"));
+        saved.other_active_tab_id = Some("a".into());
+        store.save_manifest(&saved).unwrap();
+
+        let restored = store.restore();
+        let panes: Vec<_> = restored.tabs.iter().map(|tab| tab.pane).collect();
+        assert_eq!(panes, [None, Some(1)]);
+        assert_eq!(restored.other_active_tab_id.as_deref(), Some("a"));
     }
 
     #[test]
@@ -765,6 +803,7 @@ mod tests {
             markdown_mode: None,
             encoding: None,
             bom: false,
+            pane: None,
             version: Some(FileVersion {
                 root: repo.path().to_path_buf(),
                 rev: "HEAD".into(),

@@ -27,6 +27,7 @@ describe("TabList", () => {
       dirty: true,
       diskModified: null,
       deleted: false,
+      pane: 0,
       version: null,
       markdownMode: "source",
       format: { encoding: "UTF-8", bom: false },
@@ -66,5 +67,56 @@ describe("TabList", () => {
   it("throws on unknown ids", () => {
     expect(() => tabs.activate("nope")).toThrow(/unknown/);
     expect(() => tabs.remove("nope")).toThrow(/unknown/);
+  });
+});
+
+describe("TabList with two panes", () => {
+  let tabs: TabList;
+
+  beforeEach(() => {
+    let next = 0;
+    tabs = new TabList(() => `t${++next}`);
+    for (const path of ["/a", "/b", "/c"]) tabs.add({ path, dirty: false });
+  });
+
+  const panes = () => [tabs.in(0).map((t) => t.id), tabs.in(1).map((t) => t.id)];
+
+  it("moves a tab across and follows it, leaving a neighbour active behind", () => {
+    tabs.moveToPane("t1", 1);
+    expect(panes()).toEqual([["t2", "t3"], ["t1"]]);
+    expect([tabs.split, tabs.focusedPane, tabs.activeId]).toEqual([true, 1, "t1"]);
+    expect(tabs.activeIn(0)).toBe("t2");
+    tabs.activate("t3");
+    expect([tabs.focusedPane, tabs.activeIn(1)]).toEqual([0, "t1"]);
+  });
+
+  it("adds to the focused pane and cycles inside it", () => {
+    tabs.moveToPane("t3", 1);
+    tabs.add({ path: "/d", dirty: false });
+    expect(panes()).toEqual([
+      ["t1", "t2"],
+      ["t3", "t4"],
+    ]);
+    expect(tabs.neighbourOfActive(1)).toBe("t4");
+    expect(tabs.neighbourOfActive(2)).toBe("t3");
+  });
+
+  it("closes a pane with its last tab, whichever side it was", () => {
+    tabs.moveToPane("t3", 1);
+    expect(tabs.remove("t3")).toBe("t1");
+    expect([tabs.split, tabs.focusedPane]).toEqual([false, 0]);
+
+    tabs.moveToPane("t2", 1);
+    tabs.remove("t1");
+    expect(panes()).toEqual([["t2"], []]);
+    expect([tabs.focusedPane, tabs.activeId, tabs.activeIn(1)]).toEqual([0, "t2", null]);
+  });
+
+  it("stays a plain list when the only tab is moved", () => {
+    tabs.remove("t2");
+    tabs.remove("t3");
+    tabs.moveToPane("t1", 1);
+    expect(panes()).toEqual([["t1"], []]);
+    expect(tabs.activeId).toBe("t1");
   });
 });

@@ -36,6 +36,8 @@ export interface TabRecord extends ViewState {
   /** The file's encoding, when not plain UTF-8. */
   encoding?: string | null;
   bom?: boolean;
+  /** Set to 1 for a tab in the second pane of a split view. */
+  pane?: 1 | null;
 }
 
 export type SidebarView = "files" | "search" | "commit";
@@ -69,6 +71,8 @@ export interface Manifest {
   tabs: TabRecord[];
   activeTabId: string | null;
   workspace: WorkspaceState;
+  /** The tab shown by the pane without the focus. */
+  otherActiveTabId?: string | null;
 }
 
 export interface RestoredTab extends ViewState {
@@ -81,12 +85,16 @@ export interface RestoredTab extends ViewState {
   diskModified: number | null;
   encoding?: string | null;
   bom?: boolean;
+  /** Set to 1 for a tab in the second pane of a split view. */
+  pane?: 1 | null;
 }
 
 export interface RestoredSession {
   tabs: RestoredTab[];
   activeTabId: string | null;
   workspace: WorkspaceState;
+  /** The tab shown by the pane without the focus. */
+  otherActiveTabId?: string | null;
 }
 
 export interface FileContents {

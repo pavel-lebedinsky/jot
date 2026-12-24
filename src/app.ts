@@ -111,6 +111,7 @@ export class App {
         version,
         markdownMode: tab.markdownMode ?? null,
         format: formatOf(tab),
+        pane: tab.pane === 1 ? 1 : 0,
       });
       this.deps.editor.open(
         tab.id,
@@ -126,6 +127,9 @@ export class App {
       session.activeTabId === null ? undefined : this.tabs.get(session.activeTabId)?.id;
     const activeId = restoredActive ?? this.tabs.all[0]?.id;
     this.started = true;
+    const other = session.otherActiveTabId;
+    // First, so that the focused pane's tab is the one activated last.
+    if (other && this.tabs.get(other)) this.tabs.activate(other);
     if (activeId !== undefined) {
       this.activate(activeId);
     } else if (folderWindow) {
@@ -649,6 +653,9 @@ export class App {
     return {
       version: MANIFEST_VERSION,
       activeTabId: this.tabs.activeId,
+      ...(this.tabs.split && {
+        otherActiveTabId: this.tabs.activeIn(this.tabs.focusedPane === 0 ? 1 : 0),
+      }),
       workspace: this.workspaceState,
       tabs: this.tabs.all.map((tab) => ({
         id: tab.id,
@@ -659,6 +666,7 @@ export class App {
         ...(tab.markdownMode !== "source" && { markdownMode: tab.markdownMode }),
         ...(tab.format.encoding !== UTF_8 && { encoding: tab.format.encoding }),
         ...(tab.format.bom && { bom: true }),
+        ...(tab.pane === 1 && { pane: 1 as const }),
         ...this.deps.editor.getViewState(tab.id),
       })),
     };

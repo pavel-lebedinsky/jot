@@ -114,7 +114,28 @@ function isZoomModifier(event: WheelEvent): boolean {
   return isMac ? event.metaKey : event.ctrlKey;
 }
 
+/**
+ * Shared by every editor, so that a tab's state keeps answering to settings
+ * after it moves from one editor to another.
+ */
+const compartments = {
+  language: new Compartment(),
+  theme: new Compartment(),
+  gutters: new Compartment(),
+  wrapping: new Compartment(),
+  minimap: new Compartment(),
+  indentation: new Compartment(),
+  blame: new Compartment(),
+  live: new Compartment(),
+  keys: new Compartment(),
+};
+
+/** A tab taken out of an editor, to be put into another. */
+export type DetachedDoc = Readonly<Doc>;
+
 interface Doc {
+  /** What the language is picked by. */
+  fileName: string | null;
   state: EditorState;
   /** Line ending of the file, restored when the text is read back. */
   lineEnding: LineEnding;
@@ -169,15 +190,6 @@ export class EditorHost implements EditorPort, SettingsTarget {
   private settings: Settings = { ...DEFAULT_SETTINGS };
   private readonly darkMode = window.matchMedia("(prefers-color-scheme: dark)");
 
-  private readonly language = new Compartment();
-  private readonly theme = new Compartment();
-  private readonly gutters = new Compartment();
-  private readonly wrapping = new Compartment();
-  private readonly minimap = new Compartment();
-  private readonly indentation = new Compartment();
-  private readonly blame = new Compartment();
-  private readonly live = new Compartment();
-  private readonly keys = new Compartment();
   private zoomSteps = 0;
   private blameOn = false;
   private readonly hex: HexView;
@@ -200,7 +212,7 @@ export class EditorHost implements EditorPort, SettingsTarget {
       { passive: true },
     );
     this.darkMode.addEventListener("change", () => {
-      this.reconfigureAll([this.theme.reconfigure(this.themeExtension())]);
+      this.reconfigureAll([compartments.theme.reconfigure(this.themeExtension())]);
     });
 
     const wheelZoom = new WheelZoom();
@@ -228,16 +240,21 @@ export class EditorHost implements EditorPort, SettingsTarget {
     if (settings.fontFamily) style.setProperty("--editor-font", settings.fontFamily);
     else style.removeProperty("--editor-font");
 
-    this.reconfigureAll([
-      this.theme.reconfigure(this.themeExtension()),
-      this.gutters.reconfigure(this.guttersExtension()),
-      this.wrapping.reconfigure(this.wrappingExtension()),
-      this.minimap.reconfigure(this.minimapExtension()),
-      this.indentation.reconfigure(this.indentationExtension()),
-      this.keys.reconfigure(this.keysExtension()),
-    ]);
+    this.reconfigureAll(this.settingsEffects());
     this.view.requestMeasure();
     if (this.activeId !== null) this.callbacks.onViewChanged(this.activeId);
+  }
+
+  /** What the current settings make of a tab's configuration. */
+  private settingsEffects(): StateEffect<unknown>[] {
+    return [
+      compartments.theme.reconfigure(this.themeExtension()),
+      compartments.gutters.reconfigure(this.guttersExtension()),
+      compartments.wrapping.reconfigure(this.wrappingExtension()),
+      compartments.minimap.reconfigure(this.minimapExtension()),
+      compartments.indentation.reconfigure(this.indentationExtension()),
+      compartments.keys.reconfigure(this.keysExtension()),
+    ];
   }
 
   setZoom(steps: number): void {
@@ -286,7 +303,7 @@ export class EditorHost implements EditorPort, SettingsTarget {
     if (!doc || doc.binary || doc.live === live) return;
     doc.live = live;
     this.applyTransaction(id, {
-      effects: this.live.reconfigure(live ? liveMarkdown(this.callbacks.markdown) : []),
+      effects: compartments.live.reconfigure(live ? liveMarkdown(this.callbacks.markdown) : []),
     });
   }
 
@@ -339,7 +356,7 @@ export class EditorHost implements EditorPort, SettingsTarget {
     let state = EditorState.create({
       doc: content,
       extensions: [
-        this.live.of([]),
+        compartments.live.of([]),
         this.extensionsFor(id),
         // Still focusable, so the text can be selected, searched and copied.
         readOnly
@@ -361,6 +378,7 @@ export class EditorHost implements EditorPort, SettingsTarget {
     const scrollAnchor = view?.scrollAnchor ?? null;
     this.docs.set(id, {
       state,
+      fileName,
       lineEnding: detectLineEnding(content),
       scrollAnchor: scrollAnchor === null ? null : clamp(scrollAnchor),
       languageName: null,
@@ -386,6 +404,7 @@ export class EditorHost implements EditorPort, SettingsTarget {
     }
     this.docs.set(id, {
       state,
+      fileName: null,
       lineEnding: "\n",
       scrollAnchor: clamp(view?.scrollAnchor ?? 0),
       languageName: null,
@@ -449,6 +468,27 @@ export class EditorHost implements EditorPort, SettingsTarget {
     if (this.activeId === id) this.activeId = null;
   }
 
+  /** Takes a tab out, with its text, history, cursor and scroll position. */
+  detach(id: string): DetachedDoc {
+    if (id === this.activeId) this.stashActive();
+    const doc = this.doc(id);
+    this.close(id);
+    if (this.activeId === null) this.view.setState(EditorState.create({ doc: "" }));
+    return doc;
+  }
+
+  /** Puts in a tab detached from another editor. It is not shown yet. */
+  attach(id: string, detached: DetachedDoc): void {
+    const doc = { ...detached };
+    this.docs.set(id, doc);
+    if (doc.binary) return;
+    this.applyTransaction(id, {
+      effects: [...this.settingsEffects(), compartments.blame.reconfigure(this.blameExtension(id))],
+    });
+    // A language still loading would have gone to the editor the tab left.
+    if (doc.languageName === null) void this.loadLanguage(id, doc.fileName);
+  }
+
   getTextStart(id: string, length: number): string {
     const { lineEnding } = this.doc(id);
     const { doc } = this.stateOf(id);
@@ -471,6 +511,7 @@ export class EditorHost implements EditorPort, SettingsTarget {
 
   setFileName(id: string, fileName: string): void {
     if (this.doc(id).binary) return;
+    this.doc(id).fileName = fileName;
     void this.loadLanguage(id, fileName);
   }
 
@@ -630,7 +671,9 @@ export class EditorHost implements EditorPort, SettingsTarget {
     this.blameOn = on;
     for (const [id, doc] of this.docs) {
       if (doc.binary) continue;
-      this.applyTransaction(id, { effects: this.blame.reconfigure(this.blameExtension(id)) });
+      this.applyTransaction(id, {
+        effects: compartments.blame.reconfigure(this.blameExtension(id)),
+      });
     }
   }
 
@@ -704,15 +747,15 @@ export class EditorHost implements EditorPort, SettingsTarget {
   private extensionsFor(id: string): Extension[] {
     return [
       essentials,
-      this.keys.of(this.keysExtension()),
-      this.gutters.of(this.guttersExtension()),
+      compartments.keys.of(this.keysExtension()),
+      compartments.gutters.of(this.guttersExtension()),
       changeMarkers({ showDiff: () => this.callbacks.onShowChanges() }),
-      this.blame.of(this.blameExtension(id)),
-      this.wrapping.of(this.wrappingExtension()),
-      this.minimap.of(this.minimapExtension()),
-      this.indentation.of(this.indentationExtension()),
-      this.language.of([]),
-      this.theme.of(this.themeExtension()),
+      compartments.blame.of(this.blameExtension(id)),
+      compartments.wrapping.of(this.wrappingExtension()),
+      compartments.minimap.of(this.minimapExtension()),
+      compartments.indentation.of(this.indentationExtension()),
+      compartments.language.of([]),
+      compartments.theme.of(this.themeExtension()),
       EditorView.updateListener.of((update) => {
         const external = update.transactions.some((tr) => tr.annotation(fromDisk) === true);
         if (update.docChanged && !external) this.callbacks.onTextChanged(id);
@@ -728,7 +771,7 @@ export class EditorHost implements EditorPort, SettingsTarget {
     const doc = this.docs.get(id);
     if (!doc) return;
     doc.languageName = description?.name ?? null;
-    this.applyTransaction(id, { effects: this.language.reconfigure(support) });
+    this.applyTransaction(id, { effects: compartments.language.reconfigure(support) });
     if (id === this.activeId) this.callbacks.onViewChanged(id);
   }
 
