@@ -5,6 +5,8 @@ export interface ScenarioTab {
   content: string;
   encoding?: string;
   markdownMode?: "live" | "preview";
+  /** Set for a tab in the second pane. */
+  pane?: 1;
 }
 
 export interface Scenario {

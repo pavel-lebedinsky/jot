@@ -48,6 +48,10 @@ export interface WorkspaceState {
   sidebarView: SidebarView;
   /** Sidebar width in pixels; `null` uses the default. */
   sidebarWidth: number | null;
+  /** The panes of a split view are one above the other. */
+  splitDown?: boolean;
+  /** The first pane's percentage of a split view. */
+  splitShare?: number | null;
   /** This window's zoom of the editor's text, in font-size steps. */
   zoom: number;
   /** This window's zoom of formatted Markdown, in steps of 10%. */

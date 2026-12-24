@@ -190,21 +190,21 @@ input {
   min-width: 0;
 }
 
-#editor {
+#panes .editor {
   display: flex;
   flex: 1;
   flex-direction: column;
   min-height: 0;
 }
 
-#editor > .cm-editor {
+#panes .editor > .cm-editor {
   flex: 1;
   min-height: 0;
 }
 
 /* The hex editor takes the text editor's place. CodeMirror styles its own
    element `display: flex !important`. */
-#editor.hex-shown > .cm-editor {
+#panes .editor.hex-shown > .cm-editor {
   display: none !important;
 }
 
@@ -621,7 +621,7 @@ button.activity-button.active:hover:not(:disabled) {
 }
 
 /* Every toolbar. */
-#markdownbar,
+#panes .markdownbar,
 .compare-toolbar {
   min-height: var(--toolbar-height);
   padding: 0 8px;
@@ -666,9 +666,58 @@ button.activity-button.active:hover:not(:disabled) {
   font-size: 12px;
 }
 
+/* ------------------------------------------------------------- panes -- */
+
+/* One pane, or two side by side or one above the other. */
+#panes {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+#panes.down {
+  flex-direction: column;
+}
+
+.pane {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.pane[hidden],
+#divider[hidden] {
+  display: none;
+}
+
+#divider {
+  flex: none;
+  width: 5px;
+  background: var(--chrome-bg);
+  border-inline: 1px solid var(--border);
+  cursor: col-resize;
+  touch-action: none;
+}
+
+#panes.down > #divider {
+  width: auto;
+  height: 5px;
+  border-inline: none;
+  border-block: 1px solid var(--border);
+  cursor: row-resize;
+}
+
+/* Which of two panes the keyboard is in. */
+#panes.split > .pane:not(.focused) .tab.active {
+  opacity: 0.55;
+}
+
 /* -------------------------------------------------------------- tabs -- */
 
-#tabs {
+#panes .tabs {
   display: flex;
   flex: none;
   background: var(--chrome-bg);
@@ -864,7 +913,7 @@ body.resizing {
   user-select: none;
 }
 
-body.resizing #editor {
+body.resizing #panes .editor {
   pointer-events: none;
 }
 
@@ -2105,7 +2154,7 @@ mark {
 /* ---------------------------------------------------------- Markdown -- */
 
 /* The editor and, over it, the preview. */
-#document {
+#panes .document {
   position: relative;
   display: flex;
   flex: 1;
@@ -2113,7 +2162,7 @@ mark {
   min-height: 0;
 }
 
-#markdownbar {
+#panes .markdownbar {
   display: flex;
   flex: none;
   flex-wrap: wrap;
@@ -2123,9 +2172,9 @@ mark {
   user-select: none;
 }
 
-#markdownbar[hidden],
+#panes .markdownbar[hidden],
 .markdown-page[hidden],
-#preview[hidden] {
+#panes .preview[hidden] {
   display: none;
 }
 
@@ -2157,13 +2206,13 @@ mark {
   display: none;
 }
 
-#markdownbar .markdown-style {
+#panes .markdownbar .markdown-style {
   min-width: 118px;
   margin-right: 8px;
   text-align: left;
 }
 
-#markdownbar .markdown-toolbar button {
+#panes .markdownbar .markdown-toolbar button {
   min-width: var(--control-height);
 }
 
@@ -2224,21 +2273,21 @@ mark {
   background: var(--chrome-bg);
 }
 
-#markdownbar .markdown-modes button {
+#panes .markdownbar .markdown-modes button {
   padding: 0 10px;
   height: 24px;
 }
 
-#markdownbar .markdown-percent {
+#panes .markdownbar .markdown-percent {
   min-width: 52px;
 }
 
 /* Hidden text cannot take the focus, so nothing typed goes into it unseen. */
-#document:has(> #preview:not([hidden])) > #editor {
+#panes .document:has(> #panes .preview:not([hidden])) > #panes .editor {
   visibility: hidden;
 }
 
-#preview {
+#panes .preview {
   position: absolute;
   inset: 0;
   overflow: auto;
@@ -2248,7 +2297,7 @@ mark {
   -webkit-user-select: text;
 }
 
-#preview > .markdown-body {
+#panes .preview > .markdown-body {
   max-width: var(--markdown-width, 46em);
   margin: 0 auto;
   padding: 24px 32px 64px;
@@ -2506,7 +2555,7 @@ mark {
   color: #e5484d;
 }
 
-#markdownbar .markdown-insert {
+#panes .markdownbar .markdown-insert {
   margin-left: 8px;
 }
 

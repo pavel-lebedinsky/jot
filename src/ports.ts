@@ -219,7 +219,10 @@ export interface EditorPort {
     /** Edit the text as bytes, one character standing for each. */
     binary?: boolean,
   ): void;
-  show(id: string): void;
+  /** Shows a tab in its pane; without `focus` the keyboard stays put. */
+  show(id: string, focus?: boolean): void;
+  /** Moves each tab's document to the pane it is now in. */
+  arrange(panes: readonly [readonly string[], readonly string[]]): void;
   close(id: string): void;
   getText(id: string): string;
   /** The first `length` characters of a tab's text: cheap however long the text is. */
@@ -274,10 +277,26 @@ export interface TabView {
   tooltip: string;
   dirty: boolean;
   deleted: boolean;
+  /** Set for a tab in the second pane. */
+  pane?: 1;
 }
 
 export interface TabBarPort {
-  render(tabs: TabView[], activeId: string | null): void;
+  /** `otherActiveId` is the tab on screen in the pane without the focus. */
+  render(tabs: TabView[], activeId: string | null, otherActiveId?: string | null): void;
+}
+
+export interface PaneLayout {
+  split: boolean;
+  focused: 0 | 1;
+  /** One above the other, not side by side. */
+  down: boolean;
+  /** The first pane's percentage; `null` halves the space. */
+  share: number | null;
+}
+
+export interface PanesPort {
+  render(layout: PaneLayout): void;
 }
 
 export type InlineStyle = "strong" | "emphasis" | "strike" | "code";
@@ -319,7 +338,7 @@ export interface FormatState {
 
 export interface PreviewPort {
   /** Shows the rendered Markdown of tab `id` over the editor. */
-  show(id: string, html: string): void;
+  show(id: string, html: string, focus?: boolean): void;
   hide(): void;
   /** Scrolls to the heading with anchor `id`. */
   reveal(id: string): void;

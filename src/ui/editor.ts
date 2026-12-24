@@ -183,7 +183,7 @@ const essentials: Extension = [
   layout,
 ];
 
-export class EditorHost implements EditorPort, SettingsTarget {
+export class EditorHost implements Omit<EditorPort, "arrange">, SettingsTarget {
   private readonly view: EditorView;
   private readonly docs = new Map<string, Doc>();
   private activeId: string | null = null;
@@ -437,7 +437,8 @@ export class EditorHost implements EditorPort, SettingsTarget {
     return this.activeId !== null && this.docs.get(this.activeId)?.binary ? this.activeId : null;
   }
 
-  show(id: string): void {
+  /** `focus` is false to fill a pane without moving the keyboard there. */
+  show(id: string, focus = true): void {
     const doc = this.doc(id);
     this.stashActive();
     this.activeId = id;
@@ -456,7 +457,7 @@ export class EditorHost implements EditorPort, SettingsTarget {
         ? EditorView.scrollIntoView(doc.state.selection.main.head, { y: "center" })
         : EditorView.scrollIntoView(doc.scrollAnchor, { y: "start", yMargin: 0 });
     this.view.dispatch({ effects: scroll });
-    this.view.focus();
+    if (focus) this.view.focus();
   }
 
   close(id: string): void {

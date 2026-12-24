@@ -107,6 +107,10 @@ pub struct WorkspaceState {
     pub sidebar_view: SidebarView,
     /// Width in CSS pixels; `None` uses the default.
     pub sidebar_width: Option<u32>,
+    /// The panes of a split view are one above the other.
+    pub split_down: bool,
+    /// The first pane's percentage of a split view.
+    pub split_share: Option<u32>,
     /// This window's zoom of the editor's text, in font-size steps.
     pub zoom: i32,
     /// This window's zoom of formatted Markdown.
@@ -142,6 +146,8 @@ impl Manifest {
                 sidebar_visible,
                 sidebar_view: SidebarView::Files,
                 sidebar_width: None,
+                split_down: false,
+                split_share: None,
                 zoom: 0,
                 markdown_zoom: 0,
                 markdown_width: None,
@@ -643,6 +649,8 @@ mod tests {
             sidebar_visible: true,
             sidebar_view: SidebarView::Search,
             sidebar_width: Some(320),
+            split_down: false,
+            split_share: None,
             zoom: 2,
             markdown_zoom: -1,
             markdown_width: Some(60),

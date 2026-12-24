@@ -143,6 +143,19 @@ export class TabBar implements TabBarPort {
   }
 }
 
+/** A tab bar for each pane, fed as one. */
+export class PaneTabBars implements TabBarPort {
+  constructor(private readonly bars: readonly [TabBarPort, TabBarPort]) {}
+
+  render(tabs: TabView[], activeId: string | null, otherActiveId: string | null = null): void {
+    this.bars.forEach((bar, pane) => {
+      const mine = tabs.filter((tab) => (tab.pane ?? 0) === pane);
+      const active = mine.some((tab) => tab.id === activeId) ? activeId : otherActiveId;
+      bar.render(mine, active);
+    });
+  }
+}
+
 function button(
   className: string,
   label: string,

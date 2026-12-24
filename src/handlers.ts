@@ -86,6 +86,10 @@ export function createCommandHandlers(deps: HandlerDeps): CommandHandlers {
     },
     next_change: () => editor.goToChange(1),
     prev_change: () => editor.goToChange(-1),
+    split_right: () => app.split(false),
+    split_down: () => app.split(true),
+    focus_other_pane: () => app.focusOtherPane(),
+    move_to_other_pane: () => app.moveToOtherPane(),
     next_tab: () => app.cycleTabs(1),
     prev_tab: () => app.cycleTabs(-1),
     command_palette: async () => {

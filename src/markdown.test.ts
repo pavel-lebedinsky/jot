@@ -46,12 +46,17 @@ describe("Markdown views and zoom", () => {
       picker,
       backend,
       dialogs,
-      preview: {
-        show: (id, html) => (shown = { id, html }),
-        hide: () => (shown = null),
-        reveal,
-      },
-      bar: { render: (state) => (bar = state) },
+      panes: [
+        {
+          preview: {
+            show: (id, html) => (shown = { id, html }),
+            hide: () => (shown = null),
+            reveal,
+          },
+          bar: { render: (state) => (bar = state) },
+        },
+        { preview: { show: () => {}, hide: () => {}, reveal }, bar: { render: () => {} } },
+      ],
       fontSize: () => 14,
       setScale: (value) => (scale = value),
       setPageWidth: (value) => (width = value),

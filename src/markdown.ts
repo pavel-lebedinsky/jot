@@ -18,20 +18,28 @@ import type {
   EditorPort,
   FormatAction,
   MarkdownBarPort,
-  MarkdownBarState,
   PreviewPort,
 } from "./ports";
 import type { PickerPort } from "./workspace";
 
 export interface MarkdownDeps {
-  app: Pick<App, "activeTab" | "setMarkdownMode" | "openPath" | "workspace" | "updateWorkspace">;
+  app: Pick<
+    App,
+    | "activeTab"
+    | "paneTab"
+    | "focusedPane"
+    | "setMarkdownMode"
+    | "openPath"
+    | "workspace"
+    | "updateWorkspace"
+  >;
   editor: Pick<
     EditorPort,
     "getText" | "setLive" | "setZoom" | "focus" | "format" | "formatState" | "linkUrl"
   >;
   picker: Pick<PickerPort, "ask">;
-  preview: PreviewPort;
-  bar: MarkdownBarPort;
+  /** The preview and toolbar of each pane. */
+  panes: readonly [MarkdownPane, MarkdownPane];
   backend: Pick<Backend, "openUrl" | "readImage">;
   dialogs: Pick<Dialogs, "showError">;
   /** The font size in settings. */
@@ -42,6 +50,14 @@ export interface MarkdownDeps {
   setPageWidth(width: string): void;
 }
 
+export interface MarkdownPane {
+  preview: PreviewPort;
+  bar: MarkdownBarPort;
+}
+
+const PANES = [0, 1] as const;
+type Pane = (typeof PANES)[number];
+
 export class Markdown {
   constructor(private readonly deps: MarkdownDeps) {}
 
@@ -50,22 +66,29 @@ export class Markdown {
     return this.deps.app.activeTab?.markdownMode ?? "source";
   }
 
-  /** Shows the active tab as its mode says. Call when tabs or text change. */
+  /** Shows each pane's tab as its mode says. Call when tabs or text change. */
   update(): void {
-    const tab = this.deps.app.activeTab;
-    const mode = this.mode;
-    const offered = tab !== null && (mode !== "source" || isMarkdownFile(tab.fileName));
-    this.deps.bar.render(offered ? this.barState() : null);
-    if (tab === null) {
-      this.deps.preview.hide();
-      return;
+    for (const pane of PANES) {
+      const { preview } = this.deps.panes[pane];
+      const tab = this.deps.app.paneTab(pane);
+      this.renderBar(pane);
+      if (tab === null) {
+        preview.hide();
+        continue;
+      }
+      this.deps.editor.setLive(tab.id, tab.markdownMode === "live");
+      if (tab.markdownMode === "preview") {
+        const html = renderMarkdown(this.deps.editor.getText(tab.id));
+        preview.show(tab.id, html, pane === this.deps.app.focusedPane);
+      } else {
+        preview.hide();
+      }
     }
-    this.deps.editor.setLive(tab.id, mode === "live");
-    if (mode === "preview") {
-      this.deps.preview.show(tab.id, renderMarkdown(this.deps.editor.getText(tab.id)));
-    } else {
-      this.deps.preview.hide();
-    }
+  }
+
+  /** Whether a preview is on screen, and so follows the text. */
+  get previewing(): boolean {
+    return PANES.some((pane) => this.deps.app.paneTab(pane)?.markdownMode === "preview");
   }
 
   setMode(mode: MarkdownMode): void {
@@ -118,23 +141,30 @@ export class Markdown {
     // The text rewraps: the editor has to measure it again.
     this.deps.editor.setZoom(this.deps.app.workspace.zoom);
     // Not `update`: a dragged slider must not render the page at every step.
-    this.deps.bar.render(this.barState());
+    for (const pane of PANES) this.renderBar(pane);
   }
 
   private width(): number {
     return pageWidth(this.deps.app.workspace.markdownWidth);
   }
 
-  private barState(): MarkdownBarState {
-    const format = this.mode === "live" ? this.deps.editor.formatState() : null;
-    return { mode: this.mode, scale: this.scale(), width: this.width(), format };
+  private renderBar(pane: Pane): void {
+    const tab = this.deps.app.paneTab(pane);
+    const mode = tab?.markdownMode ?? "source";
+    const offered = tab !== null && (mode !== "source" || isMarkdownFile(tab.fileName));
+    // Formatting acts on the focused pane, so only its toolbar offers it.
+    const format =
+      mode === "live" && pane === this.deps.app.focusedPane ? this.deps.editor.formatState() : null;
+    this.deps.panes[pane].bar.render(
+      offered ? { mode, scale: this.scale(), width: this.width(), format } : null,
+    );
   }
 
   // ---------------------------------------------------------- formatting --
 
   /** Keeps the toolbar in step with the cursor. */
   selectionChanged(): void {
-    if (this.mode === "live") this.deps.bar.render(this.barState());
+    if (this.mode === "live") this.renderBar(this.deps.app.focusedPane);
   }
 
   format(action: FormatAction): void {
@@ -179,7 +209,8 @@ export class Markdown {
     const target = linkTarget(href, tab.documentPath);
     try {
       if (target?.kind === "web") await this.deps.backend.openUrl(target.url);
-      else if (target?.kind === "anchor") this.deps.preview.reveal(target.id);
+      else if (target?.kind === "anchor")
+        this.deps.panes[this.deps.app.focusedPane].preview.reveal(target.id);
       else if (target?.kind === "file") await this.deps.app.openPath(target.path);
     } catch (error) {
       void this.deps.dialogs.showError(errorMessage(error));
@@ -187,8 +218,8 @@ export class Markdown {
   }
 
   /** An image beside the active document; web images are not fetched. */
-  async loadImage(src: string): Promise<string | null> {
-    const path = localPath(src, this.deps.app.activeTab?.documentPath ?? null);
+  async loadImage(src: string, pane: Pane = this.deps.app.focusedPane): Promise<string | null> {
+    const path = localPath(src, this.deps.app.paneTab(pane)?.documentPath ?? null);
     if (path === null) return null;
     try {
       return await this.deps.backend.readImage(path);

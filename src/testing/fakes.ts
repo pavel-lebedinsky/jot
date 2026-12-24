@@ -242,8 +242,12 @@ export class FakeEditor implements EditorPort {
     this.fileNames.set(id, fileName);
     this.views.set(id, view ?? { selection: { anchor: 0, head: 0 }, scrollAnchor: 0 });
   }
-  show(id: string): void {
-    this.shown = id;
+  show(id: string, focus = true): void {
+    if (focus) this.shown = id;
+  }
+  panes: readonly [readonly string[], readonly string[]] = [[], []];
+  arrange(panes: readonly [readonly string[], readonly string[]]): void {
+    this.panes = panes;
   }
   clear(): void {
     this.shown = null;

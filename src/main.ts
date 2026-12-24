@@ -9,7 +9,7 @@ import { Branches } from "./branches";
 import { Changes } from "./changes";
 import { Commit } from "./commit";
 import { History } from "./history";
-import { Markdown } from "./markdown";
+import { Markdown, type MarkdownPane } from "./markdown";
 import { Remote } from "./remote";
 import { Git } from "./git";
 import { Compare } from "./compare";
@@ -52,11 +52,19 @@ import { Outline } from "./outline";
 import { Replace } from "./replace";
 import { StatusBar } from "./ui/statusbar";
 import { CompareView } from "./ui/compareview";
-import { TabBar } from "./ui/tabbar";
+import { PanesView } from "./ui/panes";
+import { SplitEditor } from "./ui/spliteditor";
+import { PaneTabBars, TabBar } from "./ui/tabbar";
 import { Workspace } from "./workspace";
 
 /** How often open files are compared with the disk while Jot is focused. */
 const DISK_CHECK_INTERVAL_MS = 2000;
+
+function inPane(pane: 0 | 1, selector: string): HTMLElement {
+  const found = document.querySelector<HTMLElement>(`[data-pane="${pane}"] ${selector}`);
+  if (!found) throw new Error(`missing ${selector} of pane ${pane} in index.html`);
+  return found;
+}
 
 function element(id: string): HTMLElement {
   const found = document.getElementById(id);
@@ -68,26 +76,28 @@ async function main(): Promise<void> {
   const backend = tauriBackend;
   const dialogs = tauriDialogs;
 
-  const editor = new EditorHost(element("editor"), {
-    onTextChanged: (id) => app.onTextChanged(id),
-    onViewChanged: () => {
-      app.onViewChanged();
-      markdown.selectionChanged();
-    },
-    onZoom: (steps) => markdown.zoomBy(steps),
-    markdown: {
-      openLink: (href) => void markdown.openLink(href),
-      loadImage: (src) => markdown.loadImage(src),
-      ask: (placeholder, initial) => picker.ask({ placeholder, initial, allowEmpty: true }),
-      onSelection: () => markdown.selectionChanged(),
-    },
-    onShowChanges: () => void compare.withLastCommit(),
-    onBlameRequest: async (id: string, text: string): Promise<Blame | null> => {
-      const path: string | null | undefined = app.openTabs.find((tab) => tab.id === id)?.path;
-      return path ? backend.gitBlame(path, text) : null;
-    },
-    onShowCommit: (hash) => void history.showCommitByHash(hash),
-  });
+  const editorIn = (pane: 0 | 1) =>
+    new EditorHost(inPane(pane, ".editor"), {
+      onTextChanged: (id) => app.onTextChanged(id),
+      onViewChanged: () => {
+        app.onViewChanged();
+        markdown.selectionChanged();
+      },
+      onZoom: (steps) => markdown.zoomBy(steps),
+      markdown: {
+        openLink: (href) => void markdown.openLink(href),
+        loadImage: (src) => markdown.loadImage(src, pane),
+        ask: (placeholder, initial) => picker.ask({ placeholder, initial, allowEmpty: true }),
+        onSelection: () => markdown.selectionChanged(),
+      },
+      onShowChanges: () => void compare.withLastCommit(),
+      onBlameRequest: async (id: string, text: string): Promise<Blame | null> => {
+        const path: string | null | undefined = app.openTabs.find((tab) => tab.id === id)?.path;
+        return path ? backend.gitBlame(path, text) : null;
+      },
+      onShowCommit: (hash) => void history.showCommitByHash(hash),
+    });
+  const editor = new SplitEditor([editorIn(0), editorIn(1)]);
   const statusBar = new StatusBar(element("status"), {
     onBranchClick: () => void branches.showPopup(),
     onProgressClick: () => void remote.cancel(),
@@ -99,19 +109,28 @@ async function main(): Promise<void> {
         { label: "Toggle Hex Editor", action: () => void formats.toggleHex() },
       ]),
   });
+  const tabBarIn = (pane: 0 | 1): TabBar =>
+    new TabBar(
+      inPane(pane, ".tabs"),
+      {
+        onSelect: (id) => app.selectTab(id),
+        onClose: (id) => void app.closeTab(id),
+        onNew: () => {
+          app.focusPane(pane);
+          app.newTab();
+        },
+      },
+      tauriContextMenu,
+    );
   const app = new App({
     backend,
     dialogs,
     editor,
-    tabBar: new TabBar(
-      element("tabs"),
-      {
-        onSelect: (id) => app.selectTab(id),
-        onClose: (id) => void app.closeTab(id),
-        onNew: () => app.newTab(),
-      },
-      tauriContextMenu,
-    ),
+    tabBar: new PaneTabBars([tabBarIn(0), tabBarIn(1)]),
+    panes: new PanesView(element("panes"), element("divider"), {
+      onFocus: (pane) => app.focusPane(pane),
+      onResize: (share) => app.resizePanes(share),
+    }),
     statusBar,
     window: tauriWindow,
   });
@@ -133,18 +152,14 @@ async function main(): Promise<void> {
     onWritten: () => void announceSettingsChanged(),
   });
 
-  const markdown: Markdown = new Markdown({
-    app,
-    editor,
-    backend,
-    dialogs,
-    preview: new PreviewView(element("preview"), {
+  const markdownIn = (pane: 0 | 1): MarkdownPane => ({
+    preview: new PreviewView(inPane(pane, ".preview"), {
       openLink: (href) => void markdown.openLink(href),
-      loadImage: (src) => markdown.loadImage(src),
+      loadImage: (src) => markdown.loadImage(src, pane),
       onZoom: (steps) => markdown.zoomBy(steps),
       onHidden: () => editor.focus(),
     }),
-    bar: new MarkdownBar(element("markdownbar"), {
+    bar: new MarkdownBar(inPane(pane, ".markdownbar"), {
       onMode: (mode) => markdown.setMode(mode),
       onZoom: (steps) => markdown.zoomBy(steps),
       onZoomReset: () => markdown.zoomReset(),
@@ -175,6 +190,13 @@ async function main(): Promise<void> {
           })),
         ),
     }),
+  });
+  const markdown: Markdown = new Markdown({
+    app,
+    editor,
+    backend,
+    dialogs,
+    panes: [markdownIn(0), markdownIn(1)],
     picker: { ask: (options) => picker.ask(options) },
     fontSize: () => preferences.settings.fontSize,
     setScale: (scale) =>
@@ -388,7 +410,8 @@ async function main(): Promise<void> {
 
   // The editor's own menu, with comparisons; the clipboard is compared
   // with the selection when there is one.
-  element("editor").addEventListener("contextmenu", (event) => {
+  element("panes").addEventListener("contextmenu", (event) => {
+    if (!(event.target as HTMLElement).closest(".editor")) return;
     const tab = app.activeTab;
     if (tab === null) return;
     event.preventDefault();
@@ -425,7 +448,7 @@ async function main(): Promise<void> {
 
   app.onTabsChanged(() => markdown.update());
   app.onTextEdited(() => {
-    if (markdown.mode === "preview") markdown.update();
+    if (markdown.previewing) markdown.update();
   });
 
   await preferences.load();

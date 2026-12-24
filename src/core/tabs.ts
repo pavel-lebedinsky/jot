@@ -111,7 +111,7 @@ export class TabList {
    */
   remove(id: string): string | null {
     this.take(id);
-    this.collapse();
+    this.settle();
     return this.activeId;
   }
 
@@ -129,7 +129,7 @@ export class TabList {
     this.take(id);
     this.tabs.push({ ...tab, pane });
     this.activate(id);
-    this.collapse();
+    this.settle();
   }
 
   update(id: string, patch: TabPatch): void {
@@ -155,8 +155,11 @@ export class TabList {
     this.actives[pane] = left[Math.min(before, left.length - 1)]?.id ?? null;
   }
 
-  /** With one pane empty, what is left is the whole view. */
-  private collapse(): void {
+  /**
+   * With one pane empty, what is left is the whole view. `add` leaves this to
+   * the caller, so that a new second pane can be filled.
+   */
+  settle(): void {
     if (this.in(0).length === 0 && this.split) {
       this.tabs = this.tabs.map((tab) => ({ ...tab, pane: 0 }));
       this.actives = [this.actives[1], null];

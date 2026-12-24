@@ -12,11 +12,24 @@
       <aside id="sidebar" aria-label="Sidebar" hidden></aside>
       <div id="sash" hidden></div>
       <div id="main">
-        <nav id="tabs" aria-label="Open files"></nav>
-        <div id="markdownbar" hidden></div>
-        <div id="document">
-          <main id="editor"></main>
-          <article id="preview" aria-label="Markdown preview" hidden></article>
+        <div id="panes">
+          <section class="pane" data-pane="0">
+            <nav class="tabs" aria-label="Open files"></nav>
+            <div class="markdownbar" hidden></div>
+            <div class="document">
+              <main class="editor"></main>
+              <article class="preview" aria-label="Markdown preview" hidden></article>
+            </div>
+          </section>
+          <div id="divider" hidden></div>
+          <section class="pane" data-pane="1" hidden>
+            <nav class="tabs" aria-label="Open files"></nav>
+            <div class="markdownbar" hidden></div>
+            <div class="document">
+              <main class="editor"></main>
+              <article class="preview" aria-label="Markdown preview" hidden></article>
+            </div>
+          </section>
         </div>
         <div id="empty" hidden>
           <p class="empty-title">No file is open</p>

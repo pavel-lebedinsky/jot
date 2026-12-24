@@ -6,7 +6,7 @@ import { diskStatus } from "./core/disk";
 import { BINARY, formatLabel, PLAIN, type TextFormat, UTF_8 } from "./core/encodings";
 import type { MarkdownMode } from "./core/markdown";
 import { SessionPersister } from "./core/persister";
-import { type Tab, TabList, type TabPatch } from "./core/tabs";
+import { type Tab, TabList, type Pane, type TabPatch } from "./core/tabs";
 import { basename, errorMessage, joinPath, TITLE_SCAN, tabTitle, versionTitle } from "./core/text";
 import {
   DEFAULT_WORKSPACE,
@@ -23,6 +23,7 @@ import type {
   EditorPort,
   Location,
   StatusBarPort,
+  PanesPort,
   TabBarPort,
   WindowPort,
 } from "./ports";
@@ -32,6 +33,7 @@ export interface AppDeps {
   dialogs: Dialogs;
   editor: EditorPort;
   tabBar: TabBarPort;
+  panes?: PanesPort;
   statusBar: StatusBarPort;
   window: WindowPort;
 }
@@ -122,6 +124,8 @@ export class App {
         tab.encoding === BINARY,
       );
     }
+    // A pane whose tabs did not come back is not kept.
+    this.tabs.settle();
     this.workspaceState = session.workspace;
     const restoredActive =
       session.activeTabId === null ? undefined : this.tabs.get(session.activeTabId)?.id;
@@ -199,6 +203,55 @@ export class App {
 
   newTab(): void {
     this.addTab(null, "", null, PLAIN);
+  }
+
+  // ------------------------------------------------------------- panes --
+
+  get focusedPane(): Pane {
+    return this.tabs.focusedPane;
+  }
+
+  /** The tab on screen in `pane`. */
+  paneTab(pane: Pane): OpenTab | null {
+    const id = this.tabs.activeIn(pane);
+    const tab = id === null ? undefined : this.tabs.get(id);
+    return tab ? this.describe(tab) : null;
+  }
+
+  focusPane(pane: Pane): void {
+    const id = this.tabs.activeIn(pane);
+    if (pane !== this.tabs.focusedPane && id !== null) this.activate(id);
+  }
+
+  focusOtherPane(): void {
+    this.focusPane(this.tabs.focusedPane === 0 ? 1 : 0);
+  }
+
+  /**
+   * Splits the view, taking the active tab to the new pane, or a new tab if it
+   * is the only one. An already split view is only turned.
+   */
+  split(down: boolean): void {
+    const id = this.tabs.activeId;
+    if (id === null) return;
+    this.updateWorkspace({ splitDown: down });
+    if (this.tabs.split) this.activate(id);
+    else if (this.tabs.all.length > 1) this.moveToOtherPane();
+    else this.addTab(null, "", null, PLAIN, 1);
+  }
+
+  /** Moves the active tab across, splitting the view if it is not split. */
+  moveToOtherPane(): void {
+    const tab = this.tabs.active;
+    if (!tab || this.tabs.all.length < 2) return;
+    this.tabs.moveToPane(tab.id, tab.pane === 0 ? 1 : 0);
+    this.activate(tab.id);
+  }
+
+  /** The first pane's percentage of the split view. */
+  resizePanes(share: number | null): void {
+    this.updateWorkspace({ splitShare: share });
+    this.renderPanes();
   }
 
   /** Shows an old version of a file in a read-only tab, opening it once. */
@@ -421,7 +474,7 @@ export class App {
       this.deps.editor.replaceText(id, file.content);
       return;
     }
-    const active = this.tabs.activeId === id;
+    const shown = this.tabs.activeIn(tab.pane) === id;
     this.deps.editor.close(id);
     this.deps.editor.open(
       id,
@@ -431,7 +484,7 @@ export class App {
       false,
       format.encoding === BINARY,
     );
-    if (active) this.deps.editor.show(id);
+    if (shown) this.showPanes();
     for (const listener of this.openedListeners) listener(this.describe(tab));
   }
 
@@ -562,8 +615,15 @@ export class App {
     content: string,
     diskModified: number | null,
     format: TextFormat,
+    pane?: Pane,
   ): void {
-    const tab = this.tabs.add({ path, dirty: false, diskModified, format });
+    const tab = this.tabs.add({
+      path,
+      dirty: false,
+      diskModified,
+      format,
+      ...(pane !== undefined && { pane }),
+    });
     const binary = format.encoding === BINARY;
     this.deps.editor.open(tab.id, content, fileName(path), null, false, binary);
     this.activate(tab.id);
@@ -577,6 +637,7 @@ export class App {
     this.deps.editor.close(id);
     if (nextId === null) {
       this.deps.editor.clear();
+      this.renderPanes();
       this.persister.stateChanged();
       this.render();
     } else {
@@ -586,9 +647,30 @@ export class App {
 
   private activate(id: string): void {
     this.tabs.activate(id);
-    this.deps.editor.show(id);
+    this.showPanes();
     this.persister.stateChanged();
     this.render();
+  }
+
+  /** Puts each pane's active tab on screen, the focused one last. */
+  private showPanes(): void {
+    const ids = (pane: Pane) => this.tabs.in(pane).map((tab) => tab.id);
+    this.deps.editor.arrange([ids(0), ids(1)]);
+    // Before showing: a pane must have its size to scroll to the right line.
+    this.renderPanes();
+    const other = this.tabs.activeIn(this.tabs.focusedPane === 0 ? 1 : 0);
+    if (other !== null) this.deps.editor.show(other, false);
+    const active = this.tabs.activeId;
+    if (active !== null) this.deps.editor.show(active);
+  }
+
+  private renderPanes(): void {
+    this.deps.panes?.render({
+      split: this.tabs.split,
+      focused: this.tabs.focusedPane,
+      down: this.workspaceState.splitDown ?? false,
+      share: this.workspaceState.splitShare ?? null,
+    });
   }
 
   private describe(tab: Readonly<Tab>): OpenTab {
@@ -685,8 +767,10 @@ export class App {
         tooltip: tooltipOf(tab),
         dirty: tab.dirty,
         deleted: tab.deleted,
+        ...(tab.pane === 1 && { pane: 1 as const }),
       })),
       this.tabs.activeId,
+      ...(this.tabs.split ? [this.tabs.activeIn(this.tabs.focusedPane === 0 ? 1 : 0)] : []),
     );
     const active = this.tabs.active;
     // With several windows, the folder name tells them apart.

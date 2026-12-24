@@ -44,7 +44,7 @@ describe("the editor's two views", () => {
   // happy-dom does not rank one !important above another, so the rule is read.
   it("hides CodeMirror although it is styled display: flex !important", () => {
     const css = readFileSync("src/styles.css", "utf8");
-    expect(css).toMatch(/#editor\.hex-shown > \.cm-editor \{\s*display: none !important;/);
+    expect(css).toMatch(/#panes \.editor\.hex-shown > \.cm-editor \{\s*display: none !important;/);
   });
 });
 

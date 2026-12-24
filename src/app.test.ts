@@ -647,3 +647,48 @@ describe("a session with two panes", () => {
     expect([saved?.activeTabId, saved?.otherActiveTabId]).toEqual(["c", "a"]);
   });
 });
+
+describe("split view", () => {
+  const setup = async () => {
+    const backend = new FakeBackend();
+    const editor = new FakeEditor();
+    let next = 0;
+    const app = new App(
+      {
+        backend,
+        editor,
+        dialogs: fakeDialogs(),
+        tabBar: { render: () => {} },
+        statusBar: { render: () => {} },
+        window: { setTitle: () => {} },
+      },
+      { newId: () => `t${++next}` },
+    );
+    await app.start();
+    return { app, editor };
+  };
+
+  it("gives the only tab's split a new tab, and closing it unsplits", async () => {
+    const { app, editor } = await setup();
+    app.split(false);
+    expect(editor.panes).toEqual([["t1"], ["t2"]]);
+    expect([app.focusedPane, app.activeTab?.id]).toEqual([1, "t2"]);
+    await app.closeTab();
+    expect(editor.panes).toEqual([["t1"], []]);
+    expect([app.focusedPane, app.activeTab?.id]).toEqual([0, "t1"]);
+  });
+
+  it("takes the active tab across, moves the focus and turns the split", async () => {
+    const { app, editor } = await setup();
+    app.newTab();
+    app.split(false);
+    expect(editor.panes).toEqual([["t1"], ["t2"]]);
+    app.focusOtherPane();
+    expect(editor.shown).toBe("t1");
+    app.split(true);
+    expect(app.workspace.splitDown).toBe(true);
+    expect(editor.panes).toEqual([["t1"], ["t2"]]);
+    app.moveToOtherPane();
+    expect(editor.panes).toEqual([["t2", "t1"], []]);
+  });
+});

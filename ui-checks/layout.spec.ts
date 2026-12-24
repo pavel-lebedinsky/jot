@@ -17,7 +17,12 @@ const SIZES = [
   { width: 600, height: 400 },
 ];
 /** Bars stacked over and under the document. */
-const BARS = ["#tabs", "#markdownbar", ".hex-toolbar", "#status"];
+const BARS = [
+  "[data-pane='0'] .tabs",
+  "[data-pane='0'] .markdownbar",
+  "[data-pane='0'] .hex-toolbar",
+  "#status",
+];
 
 async function open(page: Page, scenario: Scenario): Promise<Error[]> {
   const errors: Error[] = [];
@@ -64,7 +69,7 @@ for (const theme of ["light", "dark"] as const) {
       }) => {
         await page.setViewportSize(size);
         const errors = await open(page, { theme, tabs: [tab] });
-        await expectInWindow(page, "#tabs");
+        await expectInWindow(page, "[data-pane='0'] .tabs");
         await expectInWindow(page, "#status");
         await expectStacked(page);
         expect(errors).toEqual([]);
@@ -75,17 +80,17 @@ for (const theme of ["light", "dark"] as const) {
 
 test("the hex view takes exactly the text editor's place", async ({ page }) => {
   await open(page, { theme: "light", tabs: [TABS.hex] });
-  const host = await box(page.locator("#editor"));
-  const hex = await box(page.locator(".hex-view"));
+  const host = await box(page.locator("[data-pane='0'] .editor"));
+  const hex = await box(page.locator("[data-pane='0'] .hex-view"));
   expect([hex.y, hex.bottom]).toEqual([host.y, host.bottom]);
-  await expect(page.locator("#editor > .cm-editor")).toBeHidden();
+  await expect(page.locator("[data-pane='0'] .editor > .cm-editor")).toBeHidden();
 });
 
 test("Text and Hex in the status bar switch and keep it on screen", async ({ page }) => {
   await open(page, { theme: "light", tabs: [TABS.text] });
   for (const [button, shown] of [
-    ["Hex", ".hex-view"],
-    ["Text", "#editor > .cm-editor"],
+    ["Hex", "[data-pane='0'] .hex-view"],
+    ["Text", "[data-pane='0'] .editor > .cm-editor"],
   ] as const) {
     await page.locator(".status-views").getByRole("button", { name: button }).click();
     await expect(page.locator(shown)).toBeVisible();
@@ -98,7 +103,7 @@ test("the find panel and the minimap keep clear of each other", async ({ page })
   await page.evaluate(() => window.menu("find"));
   const panel = await box(page.locator(".find-panel"));
   const map = await box(page.locator(".cm-minimap"));
-  const host = await box(page.locator("#editor"));
+  const host = await box(page.locator("[data-pane='0'] .editor"));
   expect(panel.y).toBeGreaterThanOrEqual(host.y);
   expect(panel.bottom).toBeLessThanOrEqual(host.bottom);
   expect(panel.y >= map.bottom - 0.5 || panel.bottom <= map.y + 0.5).toBe(true);

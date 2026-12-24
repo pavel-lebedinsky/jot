@@ -52,7 +52,7 @@ export class PreviewView implements PreviewPort {
   }
 
   /** Shows the rendered `html` of tab `id`, keeping its scroll position. */
-  show(id: string, html: string): void {
+  show(id: string, html: string, focus = true): void {
     const appeared = this.root.hidden || this.shown !== id;
     this.root.hidden = false;
     this.shown = id;
@@ -63,7 +63,7 @@ export class PreviewView implements PreviewPort {
     }
     if (appeared) {
       this.root.scrollTop = this.scrolled.get(id) ?? 0;
-      this.root.focus();
+      if (focus) this.root.focus();
     }
   }
 
