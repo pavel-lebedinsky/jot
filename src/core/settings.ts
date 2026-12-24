@@ -14,6 +14,8 @@ export interface Settings {
   /** Indent with spaces (true) or tab characters (false). */
   insertSpaces: boolean;
   lineNumbers: boolean;
+  /** A small picture of the whole file beside the editor. */
+  minimap: boolean;
   theme: ThemeSetting;
 }
 
@@ -25,6 +27,7 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = {
   tabSize: 4,
   insertSpaces: true,
   lineNumbers: true,
+  minimap: true,
   theme: "system",
 };
 
@@ -54,6 +57,7 @@ const VALIDATORS: { [K in keyof Settings]: [Validator<K>, string] } = {
   ],
   insertSpaces: [isBoolean, "true or false"],
   lineNumbers: [isBoolean, "true or false"],
+  minimap: [isBoolean, "true or false"],
   theme: [
     (value: unknown): value is ThemeSetting =>
       value === "system" || value === "light" || value === "dark",

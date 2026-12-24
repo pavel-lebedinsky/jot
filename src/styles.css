@@ -195,6 +195,52 @@ input {
   min-height: 0;
 }
 
+/* ----------------------------------------------------------- minimap -- */
+
+/* The text stops short of the map, and the map short of the scrollbar, which
+   has a width of its own so that it is never drawn over the map. */
+.cm-editor.cm-has-minimap > .cm-scroller {
+  padding-right: 90px;
+}
+
+.cm-editor.cm-has-minimap > .cm-scroller::-webkit-scrollbar {
+  width: 12px;
+  height: 12px;
+}
+
+.cm-editor.cm-has-minimap > .cm-scroller::-webkit-scrollbar-thumb {
+  border: 3px solid transparent;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--text-muted) 55%, transparent);
+  background-clip: padding-box;
+}
+
+.cm-minimap {
+  position: absolute;
+  background: var(--bg);
+  width: 90px;
+  overflow: hidden;
+  border-left: 1px solid var(--border);
+  cursor: default;
+  touch-action: none;
+}
+
+.cm-minimap canvas {
+  display: block;
+}
+
+.cm-minimap-slider {
+  position: absolute;
+  left: 0;
+  right: 0;
+  background: color-mix(in srgb, var(--text-muted) 16%, transparent);
+}
+
+.cm-minimap:hover .cm-minimap-slider,
+.cm-minimap-dragging .cm-minimap-slider {
+  background: color-mix(in srgb, var(--text-muted) 28%, transparent);
+}
+
 /* ---------------------------------------------------------- controls -- */
 
 /* Every button: plain until pointed at. `:where` keeps these weak, so a place
@@ -266,6 +312,98 @@ svg.icon {
   stroke-width: 1.4;
   stroke-linecap: round;
   stroke-linejoin: round;
+}
+
+/* "Go to Line" is the editor library's own panel: the extra class names here
+   outrank its theme. */
+.cm-editor .cm-panels button.cm-button {
+  height: var(--control-height);
+  margin-block: 2px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--control-radius);
+  background: var(--bg);
+  color: var(--text);
+}
+
+.cm-editor .cm-panels button.cm-button:hover {
+  background: var(--hover-bg);
+}
+
+.cm-editor .cm-panels input.cm-textfield {
+  height: var(--control-height);
+  margin-block: 2px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--control-radius);
+  background: var(--bg);
+  color: var(--text);
+}
+
+/* Find and replace: the boxes in one column, their buttons in the next. */
+.find-panel {
+  display: grid;
+  grid-template-columns: minmax(160px, 360px) auto;
+  justify-content: start;
+  align-items: center;
+  gap: 4px 8px;
+  padding: 6px 8px;
+  background: var(--chrome-bg);
+  font: 13px var(--ui-font);
+  user-select: none;
+}
+
+.find-box {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: var(--control-height);
+  padding: 0 2px 0 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--control-radius);
+  background: var(--bg);
+}
+
+.find-box:focus-within {
+  border-color: var(--accent);
+}
+
+.find-box input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--text);
+}
+
+.find-box .search-option {
+  height: 22px;
+}
+
+.find-tools {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.find-count {
+  min-width: 84px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+button.find-action {
+  border-color: var(--border);
+  background: var(--bg);
+  color: var(--text);
+}
+
+/* The sidebar marks its view with a line, not a fill. */
+button.activity-button.active,
+button.activity-button.active:hover:not(:disabled) {
+  background: transparent;
+  color: var(--text);
 }
 
 /* Every toolbar. */

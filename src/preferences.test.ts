@@ -52,6 +52,12 @@ describe("Preferences", () => {
     expect(fileOnDisk()).toMatchObject({ wordWrap: true });
   });
 
+  it("toggles the minimap, on by default", async () => {
+    await preferences.load();
+    await preferences.toggleMinimap();
+    expect(fileOnDisk()).toMatchObject({ minimap: false });
+  });
+
   it("picks up edits after the file is saved", async () => {
     await preferences.load();
     backend.touch(PATH, '{ "lineNumbers": false }');

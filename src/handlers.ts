@@ -110,6 +110,7 @@ export function createCommandHandlers(deps: HandlerDeps): CommandHandlers {
     show_files: () => workspace.setSidebarView("files"),
     show_commit: () => workspace.setSidebarView("commit", true),
     toggle_word_wrap: () => preferences.toggleWordWrap(),
+    toggle_minimap: () => preferences.toggleMinimap(),
     markdown_source: () => markdown.setMode("source"),
     markdown_live: () => markdown.toggle("live"),
     markdown_preview: () => markdown.toggle("preview"),

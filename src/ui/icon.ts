@@ -7,6 +7,7 @@ export const GLYPHS = {
   down: "M3.5 6 8 10.5 12.5 6",
   plus: "M8 3v10M3 8h10",
   minus: "M3 8h10",
+  close: "M4 4l8 8M12 4l-8 8",
   up: "M8 13V3M4 7l4-4 4 4",
   downward: "M8 3v10M4 9l4 4 4-4",
   indent: "M2 3h12M8 6.5h6M8 9.5h6M2 13h12M2 5.5 5 8l-3 2.5",

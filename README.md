@@ -25,6 +25,12 @@ but not yet released.
 | Reveal the current file in Finder                                                                   | File menu                                              |
 | Open from Finder ("Open With"), the Dock icon, drag and drop onto the window, or `open -a Jot file` | —                                                      |
 
+### Minimap
+
+A small picture of the file sits to the right of the editor, with syntax colours, search matches,
+lines changed since the last commit and the cursor. Click to go to a place, or drag the shaded
+slider to scroll. **View → Toggle Minimap** turns it off (the `minimap` setting).
+
 ### Markdown
 
 A bar above a Markdown file (`.md`, `.markdown`) switches how it is shown, with an icon for

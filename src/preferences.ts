@@ -72,6 +72,10 @@ export class Preferences {
     return this.update((settings) => ({ ...settings, wordWrap: !settings.wordWrap }));
   }
 
+  toggleMinimap(): Promise<void> {
+    return this.update((settings) => ({ ...settings, minimap: !settings.minimap }));
+  }
+
   /** Applies a change and saves it to the settings file. */
   async update(change: (settings: Settings) => Settings): Promise<void> {
     if (!this.fileUsable) {

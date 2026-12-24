@@ -48,6 +48,7 @@ export const COMMANDS = [
   { id: "show_files", title: "View: Show Files", shortcut: "⇧⌘E" },
   { id: "show_commit", title: "View: Show Commit", shortcut: "⌘K" },
   { id: "toggle_word_wrap", title: "View: Toggle Word Wrap", shortcut: "⌥Z" },
+  { id: "toggle_minimap", title: "View: Toggle Minimap" },
   { id: "markdown_source", title: "Markdown: Show Source" },
   { id: "markdown_live", title: "Markdown: Live (WYSIWYG) Editing", shortcut: "⌥⌘V" },
   { id: "markdown_preview", title: "Markdown: Preview", shortcut: "⇧⌘V" },

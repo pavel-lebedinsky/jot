@@ -156,6 +156,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
             )?,
             &item("show_files", "Show Files", Some("CmdOrCtrl+Shift+E"))?,
             &item("toggle_word_wrap", "Toggle Word Wrap", Some("Alt+Z"))?,
+            &item("toggle_minimap", "Toggle Minimap", None)?,
             &separator()?,
             &item("markdown_source", "Markdown Source", None)?,
             &item(

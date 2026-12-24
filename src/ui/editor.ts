@@ -33,7 +33,6 @@ import {
   gotoLine,
   highlightSelectionMatches,
   openSearchPanel,
-  search,
   searchKeymap,
 } from "@codemirror/search";
 import {
@@ -64,6 +63,8 @@ import {
 import { DEFAULT_SETTINGS, type Settings } from "../core/settings";
 import { textSize } from "../core/zoom";
 import { liveMarkdown, type LiveOptions } from "./livemarkdown";
+import { minimap } from "./minimap";
+import { findAndReplace } from "./searchpanel";
 import { editingView } from "./livetable";
 import {
   editList,
@@ -163,7 +164,7 @@ const essentials: Extension = [
   crosshairCursor(),
   highlightActiveLine(),
   highlightSelectionMatches(),
-  search({ top: true }),
+  findAndReplace(),
   keys,
   layout,
 ];
@@ -179,6 +180,7 @@ export class EditorHost implements EditorPort, SettingsTarget {
   private readonly theme = new Compartment();
   private readonly gutters = new Compartment();
   private readonly wrapping = new Compartment();
+  private readonly minimap = new Compartment();
   private readonly indentation = new Compartment();
   private readonly blame = new Compartment();
   private readonly live = new Compartment();
@@ -230,6 +232,7 @@ export class EditorHost implements EditorPort, SettingsTarget {
       this.theme.reconfigure(this.themeExtension()),
       this.gutters.reconfigure(this.guttersExtension()),
       this.wrapping.reconfigure(this.wrappingExtension()),
+      this.minimap.reconfigure(this.minimapExtension()),
       this.indentation.reconfigure(this.indentationExtension()),
     ]);
     this.view.requestMeasure();
@@ -295,6 +298,10 @@ export class EditorHost implements EditorPort, SettingsTarget {
     return this.settings.lineNumbers
       ? [lineNumbers(), foldGutter(), highlightActiveLineGutter()]
       : [];
+  }
+
+  private minimapExtension(): Extension {
+    return this.settings.minimap ? minimap() : [];
   }
 
   private wrappingExtension(): Extension {
@@ -472,7 +479,7 @@ export class EditorHost implements EditorPort, SettingsTarget {
             keymap.of([...defaultKeymap, ...historyKeymap, ...searchKeymap, indentWithTab]),
           ]
         : keymap.of(searchKeymap),
-      search({ top: true }),
+      findAndReplace(),
     ];
   }
 
@@ -575,6 +582,7 @@ export class EditorHost implements EditorPort, SettingsTarget {
       changeMarkers({ showDiff: () => this.callbacks.onShowChanges() }),
       this.blame.of(this.blameExtension(id)),
       this.wrapping.of(this.wrappingExtension()),
+      this.minimap.of(this.minimapExtension()),
       this.indentation.of(this.indentationExtension()),
       this.language.of([]),
       this.theme.of(this.themeExtension()),
