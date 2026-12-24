@@ -3,15 +3,20 @@
 //! `src/commands.ts`; Quit is handled here.
 
 use tauri::{
-    AppHandle, Emitter, EventTarget,
+    AppHandle, Emitter, EventTarget, Manager,
     menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu},
 };
 
-use crate::{lifecycle, windows};
+use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
+
+use crate::{lifecycle, recent, recent::Recents, windows};
 
 pub const MENU_ACTION_EVENT: &str = "menu-action";
 
 const QUIT: &str = "quit";
+const CLEAR_RECENT: &str = "clear_recent";
+/// Open Recent entries carry their folder after this prefix: `open_recent:/path`.
+const OPEN_RECENT: &str = "open_recent:";
 
 pub fn build(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     let item = |id: &str, text: &str, accelerator: Option<&str>| {
@@ -30,10 +35,37 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
             &item("compare_head", "With Last Commit (Git)", None)?,
             &item("compare_clipboard", "With Clipboard", None)?,
             &item("compare_file", "With File…", None)?,
+            &item("compare_branch", "With Branch…", None)?,
+            &item("compare_revision", "With Revision…", None)?,
             &separator()?,
             &item("resolve_conflicts", "Resolve Git Conflicts…", None)?,
         ],
     )?;
+
+    let git = Submenu::with_items(
+        app,
+        "Git",
+        true,
+        &[
+            &item("show_commit", "Commit…", Some("CmdOrCtrl+K"))?,
+            &item("show_branches", "Branches…", Some("CmdOrCtrl+Alt+B"))?,
+            &separator()?,
+            &item("git_fetch", "Fetch", None)?,
+            &item("git_pull", "Pull", None)?,
+            &item("git_push", "Push…", None)?,
+            &item("git_cancel", "Cancel Fetch, Pull or Push", None)?,
+            &separator()?,
+            &item("git_stash", "Stash Changes…", None)?,
+            &item("git_unstash", "Unstash Changes…", None)?,
+            &item("git_abort", "Abort Merge or Rebase…", None)?,
+            &separator()?,
+            &item("git_log", "Show Log…", None)?,
+            &item("file_history", "Show File History…", None)?,
+            &item("toggle_blame", "Toggle Blame (Annotate)", None)?,
+        ],
+    )?;
+
+    let recent = recent_menu(app)?;
 
     let file = Submenu::with_items(
         app,
@@ -44,6 +76,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
             &item("new_window", "New Window", Some("CmdOrCtrl+Shift+N"))?,
             &item("open", "Open…", Some("CmdOrCtrl+O"))?,
             &item("open_folder", "Open Folder…", Some("CmdOrCtrl+Shift+O"))?,
+            &recent,
             &item("close_folder", "Close Folder", None)?,
             &separator()?,
             &item("save", "Save", Some("CmdOrCtrl+S"))?,
@@ -97,6 +130,8 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
         &[
             &item("quick_open", "Go to File…", Some("CmdOrCtrl+P"))?,
             &item("go_to_line", "Go to Line…", Some("CmdOrCtrl+L"))?,
+            &item("next_change", "Next Change", Some("CmdOrCtrl+Alt+Down"))?,
+            &item("prev_change", "Previous Change", Some("CmdOrCtrl+Alt+Up"))?,
             &separator()?,
             &item("next_tab", "Next Tab", Some("Ctrl+Tab"))?,
             &item("prev_tab", "Previous Tab", Some("Ctrl+Shift+Tab"))?,
@@ -163,11 +198,78 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
                 &quit,
             ],
         )?;
-        Menu::with_items(app, &[&app_menu, &file, &edit, &go, &view, &window])
+        Menu::with_items(app, &[&app_menu, &file, &edit, &go, &git, &view, &window])
     }
     #[cfg(not(target_os = "macos"))]
     {
-        Menu::with_items(app, &[&file, &edit, &go, &view, &window])
+        Menu::with_items(app, &[&file, &edit, &go, &git, &view, &window])
+    }
+}
+
+/// File → Open Recent: the folders opened lately, newest first, then
+/// Clear Recent Folders. Without any, a single disabled line says so.
+fn recent_menu(app: &AppHandle) -> tauri::Result<Submenu<tauri::Wry>> {
+    let folders = app
+        .try_state::<Recents>()
+        .map(|recents| recents.list())
+        .unwrap_or_default();
+    let menu = Submenu::new(app, "Open Recent", true)?;
+    if folders.is_empty() {
+        menu.append(&MenuItem::with_id(
+            app,
+            "no_recent",
+            "No Recent Folders",
+            false,
+            None::<&str>,
+        )?)?;
+        return Ok(menu);
+    }
+    let home = app.path().home_dir().ok();
+    for (folder, label) in folders
+        .iter()
+        .zip(recent::labels(&folders, home.as_deref()))
+    {
+        let id = format!("{OPEN_RECENT}{}", folder.display());
+        menu.append(&MenuItem::with_id(
+            app,
+            id,
+            recent::menu_text(&label),
+            true,
+            None::<&str>,
+        )?)?;
+    }
+    menu.append(&PredefinedMenuItem::separator(app)?)?;
+    menu.append(&MenuItem::with_id(
+        app,
+        CLEAR_RECENT,
+        "Clear Recent Folders",
+        true,
+        None::<&str>,
+    )?)?;
+    Ok(menu)
+}
+
+/// The folder an Open Recent item opens, from its id.
+fn recent_folder(id: &str) -> Option<std::path::PathBuf> {
+    id.strip_prefix(OPEN_RECENT)
+        .filter(|path| !path.is_empty())
+        .map(std::path::PathBuf::from)
+}
+
+/// Rebuilds the menu bar, after the recent folders changed. Menus belong to
+/// the main thread, and this is called from wherever a folder was opened.
+pub fn refresh(app: &AppHandle) {
+    let handle = app.clone();
+    let result = app.run_on_main_thread(move || match build(&handle) {
+        Ok(menu) => {
+            if let Err(err) = handle.set_menu(menu) {
+                log::warn!("cannot update the menu: {err}");
+            }
+        }
+        Err(err) => log::warn!("cannot rebuild the menu: {err}"),
+    });
+    if let Err(err) = result {
+        log::warn!("cannot update the menu: {err}");
     }
 }
 
@@ -192,6 +294,35 @@ pub fn handle_event(app: &AppHandle, event: MenuEvent) {
                 }
             });
         }
+        CLEAR_RECENT => {
+            if app.state::<Recents>().clear() {
+                refresh(app);
+            }
+        }
+        _ if let Some(folder) = recent_folder(id) => {
+            let replace = windows::frontmost_window(app).map(|w| w.label().to_owned());
+            let app = app.clone();
+            // Windows are created off the main thread (see commands.rs).
+            tauri::async_runtime::spawn(async move {
+                if app.state::<Recents>().forget_if_gone(&folder) {
+                    refresh(&app);
+                    // Say why nothing opened, instead of just dropping the entry.
+                    app.dialog()
+                        .message(format!(
+                            "\u{201c}{}\u{201d} no longer exists, so it was removed from \
+                             Open Recent.",
+                            folder.display()
+                        ))
+                        .title("Folder Not Found")
+                        .kind(MessageDialogKind::Warning)
+                        .show(|_| {});
+                    return;
+                }
+                if let Err(err) = windows::open_folder(&app, &folder, replace.as_deref()) {
+                    log::error!("cannot open {}: {err}", folder.display());
+                }
+            });
+        }
         "close_window" => {
             if let Some(window) = windows::frontmost_window(app) {
                 lifecycle::request_close(app, window.label());
@@ -206,5 +337,22 @@ pub fn handle_event(app: &AppHandle, event: MenuEvent) {
                 log::error!("cannot forward menu action {id}: {err}");
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn open_recent_ids_carry_the_folder() {
+        let id = format!("{OPEN_RECENT}/Users/me/a b:c");
+        assert_eq!(
+            recent_folder(&id),
+            Some(std::path::PathBuf::from("/Users/me/a b:c"))
+        );
+        assert_eq!(recent_folder(OPEN_RECENT), None);
+        assert_eq!(recent_folder(CLEAR_RECENT), None);
+        assert_eq!(recent_folder("open_folder"), None);
     }
 }

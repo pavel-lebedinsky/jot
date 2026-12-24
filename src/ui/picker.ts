@@ -38,6 +38,36 @@ export class Picker implements PickerPort {
     });
   }
 
+  ask(options: { placeholder: string; initial?: string }): Promise<string | null> {
+    this.cancel?.();
+    return new Promise<string | null>((resolve) => {
+      const input = this.input;
+      const finish = (value: string | null) => {
+        this.backdrop.hidden = true;
+        this.list.hidden = false;
+        input.removeEventListener("keydown", onKey);
+        this.cancel = null;
+        resolve(value);
+        this.onClosed();
+      };
+      const onKey = (event: KeyboardEvent) => {
+        if (event.key === "Enter") finish(input.value.trim() === "" ? null : input.value.trim());
+        else if (event.key === "Escape") finish(null);
+        else return;
+        event.preventDefault();
+      };
+      this.cancel = () => finish(null);
+      this.list.replaceChildren();
+      this.list.hidden = true;
+      input.placeholder = options.placeholder;
+      input.value = options.initial ?? "";
+      input.addEventListener("keydown", onKey);
+      this.backdrop.hidden = false;
+      input.focus();
+      input.select();
+    });
+  }
+
   pick<T>(options: { placeholder: string; items: PickItem<T>[] }): Promise<T | null> {
     this.cancel?.();
     return new Promise<T | null>((resolve) => {

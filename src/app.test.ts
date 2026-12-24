@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { App } from "./app";
 import type { TabView } from "./ports";
@@ -46,6 +46,31 @@ describe("App", () => {
     for (const path of paths) await app.openPath(path);
   }
 
+  describe("unsaved tab titles", () => {
+    it("follow the first line of text, and redraw the tabs only when they change", async () => {
+      await app.start();
+      const id = activeId();
+      editor.type(id, "Shopping");
+      expect(titles()).toEqual(["Shopping*"]);
+      const shown = rendered;
+      editor.type(id, "Shopping\nmilk");
+      expect(rendered).toBe(shown);
+      editor.type(id, "Shopping list\nmilk");
+      expect(titles()).toEqual(["Shopping list*"]);
+      editor.type(id, "");
+      expect(titles()).toEqual(["Untitled*"]);
+    });
+
+    it("read only the start of a long text", async () => {
+      await app.start();
+      const id = activeId();
+      const getText = vi.spyOn(editor, "getText");
+      editor.type(id, `${"x".repeat(30)}\n${"y".repeat(1_000_000)}`);
+      expect(titles()).toEqual([`${"x".repeat(20)}...*`]);
+      expect(getText).not.toHaveBeenCalled();
+    });
+  });
+
   describe("start", () => {
     it("opens one Untitled tab when there is no session", async () => {
       await app.start();
@@ -85,11 +110,11 @@ describe("App", () => {
         ],
       };
       expect(await app.start()).toEqual(workspace);
-      expect(titles()).toEqual(["a.txt", "Untitled*"]);
+      expect(titles()).toEqual(["a.txt", "draft*"]);
       expect(activeId()).toBe("b");
       expect(editor.getText("b")).toBe("draft");
       expect(editor.fileNames.get("a")).toBe("a.txt");
-      expect(title).toBe("• Untitled — p — Jot");
+      expect(title).toBe("• draft — p — Jot");
     });
   });
 
@@ -154,7 +179,7 @@ describe("App", () => {
       await app.start();
       editor.type("new1", "keep me");
       await app.openPath("/p/a.txt");
-      expect(titles()).toEqual(["Untitled*", "a.txt"]);
+      expect(titles()).toEqual(["keep me*", "a.txt"]);
     });
 
     it("switches to a file that is already open", async () => {
@@ -209,7 +234,7 @@ describe("App", () => {
       await app.start();
       editor.type("new1", "x");
       expect(await app.save()).toBe(false);
-      expect(titles()).toEqual(["Untitled*"]);
+      expect(titles()).toEqual(["x*"]);
     });
 
     it("keeps the tab dirty if it changed while saving", async () => {
@@ -237,7 +262,7 @@ describe("App", () => {
 
       expect(backend.files.get("/p/a.txt")?.content).toBe("A!");
       expect(backend.files.get("/p/c.txt")?.content).toBe("C!");
-      expect(titles()).toEqual(["a.txt", "b.txt", "c.txt", "Untitled*"]);
+      expect(titles()).toEqual(["a.txt", "b.txt", "c.txt", "untitled stays unsav...*"]);
       expect(dialogs.pickSavePath).not.toHaveBeenCalled();
     });
   });
@@ -328,7 +353,7 @@ describe("App", () => {
       dialogs.confirmDiscard.mockResolvedValue(false);
 
       await app.closeTab();
-      expect(titles()).toEqual(["Untitled*"]);
+      expect(titles()).toEqual(["precious*"]);
 
       dialogs.confirmDiscard.mockResolvedValue(true);
       await app.closeTab();

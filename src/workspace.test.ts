@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { App } from "./app";
 import {
@@ -37,6 +37,33 @@ describe("Workspace", () => {
     workspace = new Workspace({ app, backend, dialogs, sidebar, picker });
     editor.onChange = (id) => app.onTextChanged(id);
     await app.start();
+  });
+
+  describe("new file", () => {
+    it("creates the named empty file in the folder, refreshes the tree and opens it", async () => {
+      picker.typed = ["  notes.md "];
+      sidebar.refresh = vi.fn();
+      await workspace.newFile("/project/src");
+      expect(backend.files.get("/project/src/notes.md")?.content).toBe("");
+      expect(sidebar.refresh).toHaveBeenCalled();
+      expect(app.activeTab?.path).toBe("/project/src/notes.md");
+    });
+
+    it("does nothing when the name is cancelled or empty", async () => {
+      await workspace.newFile("/project");
+      picker.typed = ["  "];
+      await workspace.newFile("/project");
+      expect(backend.files.size).toBe(0);
+    });
+
+    it("refuses names with slashes and names that already exist", async () => {
+      backend.touch("/project/a.txt", "mine");
+      picker.typed = ["sub/a.txt", "a.txt"];
+      await workspace.newFile("/project");
+      await workspace.newFile("/project");
+      expect(dialogs.showError).toHaveBeenCalledTimes(2);
+      expect(backend.files.get("/project/a.txt")?.content).toBe("mine");
+    });
   });
 
   it("opens a chosen folder in a window, reusing this one while it is blank", async () => {

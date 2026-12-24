@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   basename,
+  dirname,
   detectLineEnding,
   diffRange,
   errorMessage,
@@ -38,6 +39,17 @@ describe("tabTitle", () => {
   it("names unsaved tabs Untitled", () => {
     expect(tabTitle(null)).toBe("Untitled");
     expect(tabTitle("/a/b.rs")).toBe("b.rs");
+    expect(tabTitle("/a/b.rs", "ignored")).toBe("b.rs");
+    expect(tabTitle(null, " \n\t\n")).toBe("Untitled");
+  });
+
+  it("names an unsaved tab after its first line that is not blank", () => {
+    expect(tabTitle(null, "\n  \n  hello world \nmore")).toBe("hello world");
+  });
+
+  it("cuts a long first line to 20 characters and adds ...", () => {
+    expect(tabTitle(null, "12345678901234567890")).toBe("12345678901234567890");
+    expect(tabTitle(null, "123456789012345678901")).toBe("12345678901234567890...");
   });
 });
 
@@ -93,5 +105,13 @@ describe("joinPath", () => {
     ["C:\\work", "src/main.rs", "C:\\work\\src\\main.rs"],
   ])("%s + %s", (folder, relative, expected) => {
     expect(joinPath(folder, relative)).toBe(expected);
+  });
+});
+
+describe("dirname", () => {
+  it("is the folder part, or empty for a bare name", () => {
+    expect(dirname("a/b/c.txt")).toBe("a/b");
+    expect(dirname("c.txt")).toBe("");
+    expect(dirname("a/c.txt")).toBe("a");
   });
 });

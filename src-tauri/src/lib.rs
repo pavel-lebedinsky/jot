@@ -13,6 +13,7 @@ mod ipc;
 mod launch;
 mod lifecycle;
 mod menu;
+mod recent;
 mod search;
 mod session;
 mod windows;
@@ -57,6 +58,8 @@ pub fn run() {
             let session_dir = data_dir.join(SESSION_DIR);
             log::info!("session directory: {}", session_dir.display());
             app.manage(WindowRegistry::load(session_dir));
+            app.manage(recent::Recents::load(&data_dir));
+            menu::refresh(app.handle());
             windows::restore_windows(app.handle())?;
 
             #[cfg(target_os = "macos")]
@@ -104,6 +107,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::read_file,
             commands::write_file,
+            commands::create_file,
             commands::stat_files,
             commands::is_directory,
             commands::list_dir,
@@ -122,6 +126,35 @@ pub fn run() {
             commands::close_folder,
             commands::window_flushed,
             commands::git_head_version,
+            commands::git_status,
+            commands::git_base_text,
+            commands::git_commit,
+            commands::git_rollback,
+            commands::git_stage,
+            commands::git_head_message,
+            commands::git_branches,
+            commands::git_checkout,
+            commands::git_create_branch,
+            commands::git_rename_branch,
+            commands::git_delete_branch,
+            commands::git_merge,
+            commands::git_rebase,
+            commands::git_operation,
+            commands::git_abort,
+            commands::git_stash_push,
+            commands::git_stash_list,
+            commands::git_stash_apply,
+            commands::git_fetch,
+            commands::git_pull,
+            commands::git_push,
+            commands::git_outgoing,
+            commands::git_log,
+            commands::git_commit_changes,
+            commands::git_diff_names,
+            commands::git_show_file,
+            commands::git_relative_path,
+            commands::git_blame,
+            commands::git_cancel,
             commands::compare_folders,
             commands::take_external_request,
             commands::finish_external_request,

@@ -3,11 +3,19 @@
 import { vi } from "vitest";
 
 import type {
+  Blame,
+  BranchInfo,
+  CommitRequest,
+  FileChange,
+  GitCommit,
+  LogQuery,
+  StashEntry,
   DirEntry,
   ExternalRequest,
   FileContents,
   FileList,
   FolderComparison,
+  GitDetection,
   Manifest,
   RestoredSession,
   SearchResults,
@@ -42,6 +50,65 @@ export class FakeBackend implements Backend {
   takeLaunchPaths = vi.fn(() => Promise.resolve<string[]>([]));
   gitHeadVersion = vi.fn((path: string) =>
     Promise.reject<string>(new Error(`${path} is not in a Git repository`)),
+  );
+  gitCommit = vi.fn<(folder: string, request: CommitRequest) => Promise<string>>(() =>
+    Promise.resolve("[main abc1234] message"),
+  );
+  gitRollback = vi.fn<(folder: string, paths: string[]) => Promise<void>>(() => Promise.resolve());
+  gitStage = vi.fn<(folder: string, paths: string[]) => Promise<void>>(() => Promise.resolve());
+  gitHeadMessage = vi.fn<(folder: string) => Promise<string | null>>(() => Promise.resolve(null));
+  gitBranches = vi.fn<(folder: string) => Promise<BranchInfo[]>>(() => Promise.resolve([]));
+  gitCheckout = vi.fn<(folder: string, name: string, remote: boolean) => Promise<void>>(() =>
+    Promise.resolve(),
+  );
+  gitCreateBranch = vi.fn<(folder: string, name: string, start: string | null) => Promise<void>>(
+    () => Promise.resolve(),
+  );
+  gitRenameBranch = vi.fn<(folder: string, from: string, to: string) => Promise<void>>(() =>
+    Promise.resolve(),
+  );
+  gitDeleteBranch = vi.fn<(folder: string, name: string, force: boolean) => Promise<void>>(() =>
+    Promise.resolve(),
+  );
+  gitMerge = vi.fn<(folder: string, name: string) => Promise<string>>(() => Promise.resolve(""));
+  gitRebase = vi.fn<(folder: string, onto: string) => Promise<string>>(() => Promise.resolve(""));
+  gitOperation = vi.fn<(folder: string) => Promise<"merge" | "rebase" | null>>(() =>
+    Promise.resolve(null),
+  );
+  gitAbort = vi.fn<(folder: string) => Promise<void>>(() => Promise.resolve());
+  gitStashPush = vi.fn<(f: string, message: string, untracked: boolean) => Promise<string>>(() =>
+    Promise.resolve(""),
+  );
+  gitStashList = vi.fn<(folder: string) => Promise<StashEntry[]>>(() => Promise.resolve([]));
+  gitStashApply = vi.fn<(folder: string, index: number, pop: boolean) => Promise<string>>(() =>
+    Promise.resolve(""),
+  );
+  gitFetch = vi.fn<(folder: string) => Promise<string>>(() => Promise.resolve(""));
+  gitPull = vi.fn<(folder: string) => Promise<string>>(() => Promise.resolve(""));
+  gitPush = vi.fn<(folder: string) => Promise<string>>(() => Promise.resolve(""));
+  gitOutgoing = vi.fn<(folder: string) => Promise<string[]>>(() => Promise.resolve([]));
+  gitCancel = vi.fn<(folder: string) => Promise<void>>(() => Promise.resolve());
+  gitLog = vi.fn<(folder: string, query: LogQuery) => Promise<GitCommit[]>>(() =>
+    Promise.resolve([]),
+  );
+  gitCommitChanges = vi.fn<(folder: string, hash: string) => Promise<FileChange[]>>(() =>
+    Promise.resolve([]),
+  );
+  gitDiffNames = vi.fn<(folder: string, from: string, to: string) => Promise<FileChange[]>>(() =>
+    Promise.resolve([]),
+  );
+  gitShowFile = vi.fn<(folder: string, rev: string, path: string) => Promise<string | null>>(() =>
+    Promise.resolve(null),
+  );
+  gitRelativePath = vi.fn<(path: string) => Promise<string>>((path) =>
+    Promise.resolve(path.replace(/^\/p\//, "")),
+  );
+  gitBlame = vi.fn<(path: string, text: string) => Promise<Blame>>(() =>
+    Promise.resolve({ commits: [], lines: [] }),
+  );
+  gitBaseText = vi.fn<(path: string) => Promise<string | null>>(() => Promise.resolve(null));
+  gitStatus = vi.fn<(folder: string) => Promise<GitDetection>>(() =>
+    Promise.resolve({ kind: "notRepository" }),
   );
   compareFolders = vi.fn((roots: string[]) =>
     Promise.resolve<FolderComparison>({ files: [], truncated: roots.length === 0 }),
@@ -88,6 +155,14 @@ export class FakeBackend implements Backend {
     return Promise.resolve({ modified: this.clock });
   }
 
+  createFile(path: string): Promise<void> {
+    if (this.files.has(path) || this.dirs.has(path)) {
+      return Promise.reject(new Error(`${path}: already exists`));
+    }
+    this.touch(path, "");
+    return Promise.resolve();
+  }
+
   statFiles(paths: string[]): Promise<(number | null)[]> {
     return Promise.resolve(paths.map((path) => this.files.get(path)?.modified ?? null));
   }
@@ -131,6 +206,12 @@ export class FakeEditor implements EditorPort {
   clear(): void {
     this.shown = null;
   }
+  /** What each tab's change markers compare against. */
+  readonly changeBases = new Map<string, string | null>();
+  setChangeBase(id: string, base: string | null): void {
+    this.changeBases.set(id, base);
+  }
+  goToChange = vi.fn();
   getSelection(id: string): TextRange | null {
     const range = this.selections.get(id);
     if (!range || range.from === range.to) return null;
@@ -146,6 +227,9 @@ export class FakeEditor implements EditorPort {
   }
   getText(id: string): string {
     return this.texts.get(id) ?? "";
+  }
+  getTextStart(id: string, length: number): string {
+    return (this.texts.get(id) ?? "").slice(0, length);
   }
   getViewState(id: string): ViewState {
     return this.views.get(id) ?? { selection: null, scrollAnchor: null };
@@ -165,6 +249,7 @@ export class FakeEditor implements EditorPort {
   getStatus(): StatusInfo | null {
     return null;
   }
+  toggleBlame = vi.fn();
   undo = vi.fn();
   redo = vi.fn();
   find = vi.fn();
@@ -222,9 +307,22 @@ export class FakeSidebar implements SidebarPort {
 export class FakePicker implements PickerPort {
   offered: PickItem<unknown>[] = [];
   choose: (items: PickItem<unknown>[]) => unknown = () => null;
+  /** Answers for the next picks, in order; used before `choose`. */
+  script: ((items: PickItem<unknown>[]) => unknown)[] = [];
+  /** The placeholder of every pick and ask, in order. */
+  prompts: string[] = [];
+  /** Answers for the next asks, in order. */
+  typed: (string | null)[] = [];
 
   pick<T>(options: { placeholder: string; items: PickItem<T>[] }): Promise<T | null> {
     this.offered = options.items;
-    return Promise.resolve(this.choose(options.items) as T | null);
+    this.prompts.push(options.placeholder);
+    const answer = this.script.shift() ?? this.choose;
+    return Promise.resolve(answer(options.items) as T | null);
+  }
+
+  ask(options: { placeholder: string; initial?: string }): Promise<string | null> {
+    this.prompts.push(options.placeholder);
+    return Promise.resolve(this.typed.shift() ?? null);
   }
 }

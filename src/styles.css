@@ -17,6 +17,15 @@
   --text-muted: #6b6b6b;
   --border: #d4d4d4;
   --accent: #2f6feb;
+  /* Branch tracks in the Git log. */
+  --track-0: #3574f0;
+  --track-1: #d9480f;
+  --track-2: #2b8a3e;
+  --track-3: #ae3ec9;
+  --track-4: #0c8599;
+  --track-5: #e67700;
+  --track-6: #c2255c;
+  --track-7: #5f3dc4;
   --mark: #f6d55c80;
   --danger: #c4314b;
   --shadow: 0 12px 32px rgb(0 0 0 / 22%);
@@ -33,6 +42,11 @@
   --icon-purple: #8a4fd6;
   --icon-cyan: #1a9aa8;
   --icon-gray: #7a7f87;
+  --git-modified: #2a5db0;
+  --git-added: #2f8f4e;
+  --git-untracked: #a8581a;
+  --git-ignored: #9a9a9a;
+  --git-conflicted: #c4314b;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -48,6 +62,15 @@
     --text-muted: #8b919c;
     --border: #181a1f;
     --accent: #61afef;
+    /* Branch tracks in the Git log. */
+    --track-0: #61afef;
+    --track-1: #f08c5a;
+    --track-2: #8fd18a;
+    --track-3: #d58cf0;
+    --track-4: #56c8d8;
+    --track-5: #f2c14e;
+    --track-6: #f07ba0;
+    --track-7: #a99cf5;
     --mark: #e5c07b55;
     --danger: #e06c75;
     --shadow: 0 12px 32px rgb(0 0 0 / 55%);
@@ -64,6 +87,11 @@
     --icon-purple: #c678dd;
     --icon-cyan: #56b6c2;
     --icon-gray: #9da5b4;
+    --git-modified: #61afef;
+    --git-added: #98c379;
+    --git-untracked: #d19a66;
+    --git-ignored: #6b717d;
+    --git-conflicted: #e06c75;
   }
 }
 
@@ -79,6 +107,15 @@
   --text-muted: #8b919c;
   --border: #181a1f;
   --accent: #61afef;
+  /* Branch tracks in the Git log. */
+  --track-0: #61afef;
+  --track-1: #f08c5a;
+  --track-2: #8fd18a;
+  --track-3: #d58cf0;
+  --track-4: #56c8d8;
+  --track-5: #f2c14e;
+  --track-6: #f07ba0;
+  --track-7: #a99cf5;
   --mark: #e5c07b55;
   --danger: #e06c75;
   --shadow: 0 12px 32px rgb(0 0 0 / 55%);
@@ -95,6 +132,11 @@
   --icon-purple: #c678dd;
   --icon-cyan: #56b6c2;
   --icon-gray: #9da5b4;
+  --git-modified: #61afef;
+  --git-added: #98c379;
+  --git-untracked: #d19a66;
+  --git-ignored: #6b717d;
+  --git-conflicted: #e06c75;
 }
 
 * {
@@ -201,14 +243,84 @@ input {
 #tabs {
   display: flex;
   flex: none;
-  overflow-x: auto;
   background: var(--chrome-bg);
   border-bottom: 1px solid var(--border);
-  scrollbar-width: none;
   user-select: none;
 }
 
+.tab-strip {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.tab-strip::-webkit-scrollbar {
+  display: none;
+}
+
+/* ‹ › (while the tabs overflow), the list of tabs, and + at the right end. */
+.tab-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 1px;
+  padding: 0 4px;
+  border-left: 1px solid var(--border);
+}
+
+.tab-action {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 16px;
+  line-height: 1;
+}
+
+.tab-action[hidden] {
+  display: none;
+}
+
+.tab-action:hover:not(:disabled) {
+  background: var(--hover-bg);
+  color: var(--text);
+}
+
+.tab-action:disabled {
+  opacity: 0.35;
+}
+
+.tab-scroll-left::before {
+  content: "‹";
+}
+
+.tab-scroll-right::before {
+  content: "›";
+}
+
+.tab-list::before {
+  content: "⌄";
+  position: relative;
+  top: -3px;
+}
+
+.tab-new::before {
+  content: "+";
+  font-size: 18px;
+}
+
+/* Tabs shrink to a readable width first, then the strip scrolls. */
 .tab {
+  flex: 0 1 auto;
+  min-width: 100px;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -502,6 +614,39 @@ body.resizing #editor {
   text-overflow: ellipsis;
 }
 
+/* Git state: the name takes the state's color. */
+.tree-row[data-git="modified"] .tree-name,
+.tree-row[data-git="changed"] .tree-name,
+.tree-row[data-git="renamed"] .tree-name {
+  color: var(--git-modified);
+}
+
+.tree-row[data-git="added"] .tree-name {
+  color: var(--git-added);
+}
+
+.tree-row[data-git="untracked"] .tree-name {
+  color: var(--git-untracked);
+}
+
+.tree-row[data-git="deleted"] .tree-name {
+  color: var(--git-conflicted);
+  text-decoration: line-through;
+}
+
+.tree-row[data-git="conflicted"] .tree-name {
+  color: var(--git-conflicted);
+  font-weight: 600;
+}
+
+.tree-row[data-git="ignored"] {
+  opacity: 0.55;
+}
+
+.tree-row[data-git="ignored"] .tree-name {
+  color: var(--git-ignored);
+}
+
 .tree-error {
   padding: 2px 10px;
   color: var(--danger);
@@ -694,6 +839,33 @@ mark {
   font-size: 12px;
   user-select: none;
   white-space: pre;
+}
+
+.status-right {
+  display: flex;
+  flex: 0 1 auto;
+  gap: 16px;
+  min-width: 0;
+}
+
+/* A long branch name is cut short; the ahead/behind counts stay. */
+.status-branch {
+  display: flex;
+  flex: 0 1 auto;
+  gap: 6px;
+  min-width: 0;
+  max-width: 45vw;
+  color: var(--text);
+}
+
+.status-branch-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.status-branch-counts {
+  flex: none;
 }
 
 .status-details {
@@ -942,4 +1114,680 @@ mark {
   padding: 24px;
   color: var(--text-muted);
   text-align: center;
+}
+
+/* ------------------------------------------------------ change markers -- */
+
+.cm-change-gutter {
+  min-width: 6px;
+}
+
+.cm-change-gutter .cm-gutterElement {
+  position: relative;
+  padding: 0;
+}
+
+.cm-change-gutter .cm-change {
+  width: 4px;
+  margin-left: 1px;
+  cursor: pointer;
+}
+
+.cm-change-added {
+  background: var(--git-added);
+}
+
+.cm-change-modified {
+  background: var(--git-modified);
+}
+
+/* Deleted lines: a small triangle at the edge where they were. */
+.cm-change-deleted::before,
+.cm-change-deleted-end::before {
+  content: "";
+  position: absolute;
+  top: -4px;
+  left: 0;
+  border-top: 4px solid transparent;
+  border-bottom: 4px solid transparent;
+  border-left: 6px solid var(--git-conflicted);
+}
+
+.cm-change-deleted-end::before {
+  top: auto;
+  bottom: -4px;
+}
+
+.cm-change-popup {
+  max-width: 560px;
+  min-width: 240px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  box-shadow: var(--shadow);
+  color: var(--text);
+  font-family: var(--ui-font);
+  font-size: 12px;
+}
+
+.cm-change-popup-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px 4px 10px;
+  border-bottom: 1px solid var(--border);
+  background: var(--chrome-bg);
+  border-radius: 6px 6px 0 0;
+}
+
+.cm-change-popup-header span {
+  flex: 1;
+  font-weight: 600;
+}
+
+.cm-change-popup-header button {
+  padding: 2px 8px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  cursor: pointer;
+}
+
+.cm-change-popup-header button:hover {
+  background: var(--hover-bg);
+}
+
+.cm-change-popup-body {
+  max-height: 220px;
+  margin: 0;
+  padding: 6px 10px;
+  overflow: auto;
+  font-family: var(--editor-font);
+  font-size: var(--editor-font-size);
+  white-space: pre;
+}
+
+/* ------------------------------------------------------- commit panel -- */
+
+.activity-button {
+  position: relative;
+}
+
+.activity-badge {
+  position: absolute;
+  top: 2px;
+  right: 0;
+  min-width: 15px;
+  padding: 0 3px;
+  border-radius: 8px;
+  background: var(--accent);
+  color: var(--bg);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 15px;
+  text-align: center;
+}
+
+.commit-panel {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.commit-list {
+  flex: 1;
+  overflow: auto;
+}
+
+.commit-empty {
+  padding: 16px 12px;
+  color: var(--text-muted);
+}
+
+.commit-group-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 24px;
+  padding: 0 8px;
+  font-weight: 600;
+}
+
+.commit-group-count {
+  color: var(--text-muted);
+  font-weight: 400;
+}
+
+.commit-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 24px;
+  padding: 0 8px 0 22px;
+  white-space: nowrap;
+  cursor: default;
+}
+
+.commit-row:hover {
+  background: var(--hover-bg);
+}
+
+.commit-row.selected {
+  background: var(--selected-bg);
+}
+
+.commit-row input,
+.commit-group-header input {
+  margin: 0 2px 0 0;
+}
+
+.commit-name {
+  flex: none;
+}
+
+.commit-dir {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-muted);
+  text-overflow: ellipsis;
+}
+
+.commit-letter {
+  flex: none;
+  width: 14px;
+  font-size: 11px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.commit-row[data-state="modified"] .commit-name,
+.commit-row[data-state="modified"] .commit-letter,
+.commit-row[data-state="renamed"] .commit-name,
+.commit-row[data-state="renamed"] .commit-letter {
+  color: var(--git-modified);
+}
+
+.commit-row[data-state="added"] .commit-name,
+.commit-row[data-state="added"] .commit-letter {
+  color: var(--git-added);
+}
+
+.commit-row[data-state="untracked"] .commit-name,
+.commit-row[data-state="untracked"] .commit-letter {
+  color: var(--git-untracked);
+}
+
+.commit-row[data-state="deleted"] .commit-name,
+.commit-row[data-state="deleted"] .commit-letter,
+.commit-row[data-state="conflicted"] .commit-name,
+.commit-row[data-state="conflicted"] .commit-letter {
+  color: var(--git-conflicted);
+}
+
+.commit-form {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  border-top: 1px solid var(--border);
+}
+
+.commit-message {
+  width: 100%;
+  min-height: 72px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  resize: vertical;
+}
+
+.commit-message:focus {
+  border-color: var(--accent);
+  outline: none;
+}
+
+.commit-error {
+  max-height: 140px;
+  margin: 0;
+  padding: 6px 8px;
+  overflow: auto;
+  border: 1px solid var(--danger);
+  border-radius: 5px;
+  color: var(--danger);
+  font-family: var(--editor-font);
+  font-size: 11px;
+  white-space: pre-wrap;
+}
+
+.commit-options {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.commit-amend {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--text-muted);
+}
+
+.commit-button {
+  padding: 4px 14px;
+  border: 0;
+  border-radius: 5px;
+  background: var(--accent);
+  color: var(--bg);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.commit-button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.commit-hint {
+  min-height: 1em;
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+/* ------------------------------------------- branches, progress, blame -- */
+
+.status-branch {
+  cursor: pointer;
+}
+
+.status-branch:hover {
+  color: var(--text);
+}
+
+.status-progress {
+  flex: none;
+  margin-right: 12px;
+  cursor: pointer;
+  animation: status-pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes status-pulse {
+  50% {
+    opacity: 0.45;
+  }
+}
+
+.cm-blame-gutter {
+  min-width: 190px;
+  border-right: 1px solid var(--border);
+  font-size: 11px;
+}
+
+.cm-blame-gutter .cm-gutterElement {
+  padding: 0 8px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.cm-blame-text {
+  color: var(--text-muted);
+}
+
+.cm-blame-age-0 {
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+}
+
+.cm-blame-age-1 {
+  background: color-mix(in srgb, var(--accent) 15%, transparent);
+}
+
+.cm-blame-age-2 {
+  background: color-mix(in srgb, var(--accent) 9%, transparent);
+}
+
+.cm-blame-age-3 {
+  background: color-mix(in srgb, var(--accent) 4%, transparent);
+}
+
+/* ------------------------------------------------------------ git log -- */
+
+.log-filter {
+  width: 170px;
+  padding: 3px 8px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+}
+
+.log-filter:focus {
+  border-color: var(--accent);
+  outline: none;
+}
+
+.log-select {
+  max-width: 200px;
+  padding: 3px 6px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+}
+
+.log-error {
+  color: var(--danger);
+}
+
+.log-body {
+  display: grid;
+  flex: 1;
+  grid-template-rows: minmax(120px, 1fr) minmax(120px, 42%);
+  min-height: 0;
+}
+
+.log-list {
+  overflow: auto;
+  outline: none;
+}
+
+.log-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  /* Exactly the height of a row of branch tracks, so they join up. */
+  height: 24px;
+  padding: 0 12px;
+  white-space: nowrap;
+  cursor: default;
+}
+
+/* Branch tracks: one SVG per row, lines in the branch's color. */
+.log-graph {
+  flex: none;
+  align-self: stretch;
+  overflow: visible;
+}
+
+.log-track {
+  fill: none;
+  stroke-width: 2;
+}
+
+.log-dot {
+  stroke: var(--bg);
+  stroke-width: 1.5;
+}
+
+/* A merge commit: a ring instead of a dot. */
+.log-dot.log-dot-merge {
+  fill: var(--bg);
+  stroke-width: 2;
+}
+
+.log-track.log-track-0 {
+  stroke: var(--track-0);
+}
+.log-track.log-track-1 {
+  stroke: var(--track-1);
+}
+.log-track.log-track-2 {
+  stroke: var(--track-2);
+}
+.log-track.log-track-3 {
+  stroke: var(--track-3);
+}
+.log-track.log-track-4 {
+  stroke: var(--track-4);
+}
+.log-track.log-track-5 {
+  stroke: var(--track-5);
+}
+.log-track.log-track-6 {
+  stroke: var(--track-6);
+}
+.log-track.log-track-7 {
+  stroke: var(--track-7);
+}
+.log-dot.log-track-0 {
+  fill: var(--track-0);
+}
+.log-dot.log-track-1 {
+  fill: var(--track-1);
+}
+.log-dot.log-track-2 {
+  fill: var(--track-2);
+}
+.log-dot.log-track-3 {
+  fill: var(--track-3);
+}
+.log-dot.log-track-4 {
+  fill: var(--track-4);
+}
+.log-dot.log-track-5 {
+  fill: var(--track-5);
+}
+.log-dot.log-track-6 {
+  fill: var(--track-6);
+}
+.log-dot.log-track-7 {
+  fill: var(--track-7);
+}
+.log-dot.log-dot-merge.log-track-0 {
+  stroke: var(--track-0);
+}
+.log-dot.log-dot-merge.log-track-1 {
+  stroke: var(--track-1);
+}
+.log-dot.log-dot-merge.log-track-2 {
+  stroke: var(--track-2);
+}
+.log-dot.log-dot-merge.log-track-3 {
+  stroke: var(--track-3);
+}
+.log-dot.log-dot-merge.log-track-4 {
+  stroke: var(--track-4);
+}
+.log-dot.log-dot-merge.log-track-5 {
+  stroke: var(--track-5);
+}
+.log-dot.log-dot-merge.log-track-6 {
+  stroke: var(--track-6);
+}
+.log-dot.log-dot-merge.log-track-7 {
+  stroke: var(--track-7);
+}
+
+.log-row:hover {
+  background: var(--hover-bg);
+}
+
+.log-row.selected {
+  background: var(--selected-bg);
+}
+
+.log-subject {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.log-author,
+.log-age {
+  flex: none;
+  color: var(--text-muted);
+}
+
+.log-author {
+  width: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.log-age {
+  width: 110px;
+  text-align: right;
+}
+
+.log-ref {
+  display: inline-block;
+  margin-right: 6px;
+  padding: 0 6px;
+  border: 1px solid currentcolor;
+  border-radius: 4px;
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.log-ref-head {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--bg);
+  font-weight: 600;
+}
+
+.log-ref-branch {
+  color: var(--git-added);
+}
+
+.log-ref-remote {
+  color: var(--git-modified);
+}
+
+.log-ref-tag {
+  color: var(--git-untracked);
+}
+
+.log-empty {
+  padding: 16px 12px;
+  color: var(--text-muted);
+}
+
+.log-details {
+  display: grid;
+  grid-template-columns: minmax(200px, 40%) 1fr;
+  min-height: 0;
+  border-top: 1px solid var(--border);
+}
+
+.log-files,
+.log-message {
+  min-height: 0;
+  overflow: auto;
+}
+
+.log-files {
+  border-right: 1px solid var(--border);
+}
+
+.log-files-header {
+  padding: 4px 12px;
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.log-file {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 22px;
+  padding: 0 12px;
+  white-space: nowrap;
+  cursor: default;
+}
+
+.log-file:hover {
+  background: var(--hover-bg);
+}
+
+/* The file picked with the keyboard (or a click) in the file list. */
+.log-file.active {
+  background: var(--selected-bg);
+}
+
+.log-files:focus {
+  outline: none;
+}
+
+.log-files:focus .log-file.active {
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+}
+
+.log-file.focused .log-file-name {
+  font-weight: 700;
+}
+
+.log-file-status {
+  flex: none;
+  width: 14px;
+  font-size: 11px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.log-file-M .log-file-status,
+.log-file-R .log-file-status,
+.log-file-C .log-file-status {
+  color: var(--git-modified);
+}
+
+.log-file-A .log-file-status {
+  color: var(--git-added);
+}
+
+.log-file-D .log-file-status {
+  color: var(--git-conflicted);
+}
+
+.log-file-D .log-file-name {
+  text-decoration: line-through;
+}
+
+.log-file-name {
+  flex: none;
+}
+
+.log-file-dir {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-muted);
+  text-overflow: ellipsis;
+}
+
+.log-message {
+  padding: 10px 14px;
+  user-select: text;
+}
+
+.log-detail-subject {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.log-detail-meta {
+  margin-top: 2px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.log-detail-refs {
+  margin-top: 6px;
+}
+
+.log-detail-body {
+  margin: 10px 0 0;
+  font: inherit;
+  white-space: pre-wrap;
 }

@@ -62,9 +62,11 @@ import {
 } from "@codemirror/view";
 
 import { DEFAULT_SETTINGS, type Settings } from "../core/settings";
+import { blameMarkers } from "./blamegutter";
+import { changeBase, changeMarkers, goToChange } from "./changegutter";
 import { detectLineEnding, diffRange, normalizeNewlines, type LineEnding } from "../core/text";
 import { WheelZoom } from "../core/wheel-zoom";
-import type { ViewState } from "../core/types";
+import type { Blame, ViewState } from "../core/types";
 import type { EditorPort, Location, StatusInfo, TextRange } from "../ports";
 import type { SettingsTarget } from "../preferences";
 
@@ -75,6 +77,12 @@ export interface EditorCallbacks {
   onViewChanged(id: string): void;
   /** Cmd + scroll wheel: change the font size by `steps` (positive enlarges). */
   onZoom(steps: number): void;
+  /** Show Diff in a change marker's popup. */
+  onShowChanges(): void;
+  /** Blame the text of tab `id`; `null` if there is nothing to show. */
+  onBlameRequest(id: string, text: string): Promise<Blame | null>;
+  /** A commit was clicked in the blame gutter. */
+  onShowCommit(hash: string): void;
 }
 
 /** Cmd on macOS, Ctrl elsewhere: the usual modifier for zooming with the wheel. */
@@ -148,6 +156,8 @@ export class EditorHost implements EditorPort, SettingsTarget {
   private readonly gutters = new Compartment();
   private readonly wrapping = new Compartment();
   private readonly indentation = new Compartment();
+  private readonly blame = new Compartment();
+  private blameOn = false;
 
   constructor(
     root: HTMLElement,
@@ -263,6 +273,12 @@ export class EditorHost implements EditorPort, SettingsTarget {
   close(id: string): void {
     this.docs.delete(id);
     if (this.activeId === id) this.activeId = null;
+  }
+
+  getTextStart(id: string, length: number): string {
+    const { lineEnding } = this.doc(id);
+    const { doc } = this.stateOf(id);
+    return doc.sliceString(0, Math.min(length, doc.length), lineEnding);
   }
 
   getText(id: string): string {
@@ -406,6 +422,29 @@ export class EditorHost implements EditorPort, SettingsTarget {
 
   // ------------------------------------------------------------ commands --
 
+  setChangeBase(id: string, base: string | null): void {
+    if (!this.docs.has(id)) return;
+    this.applyTransaction(id, {
+      effects: changeBase(base === null ? null : normalizeNewlines(base)),
+    });
+  }
+
+  /** Shows or hides the blame gutter in every tab. */
+  setBlame(on: boolean): void {
+    this.blameOn = on;
+    for (const id of this.docs.keys()) {
+      this.applyTransaction(id, { effects: this.blame.reconfigure(this.blameExtension(id)) });
+    }
+  }
+
+  toggleBlame(): void {
+    this.setBlame(!this.blameOn);
+  }
+
+  goToChange(direction: 1 | -1): void {
+    if (this.activeId !== null) goToChange(this.view, direction);
+  }
+
   // With no tab shown (an empty folder window) there is nothing to act on.
 
   undo(): void {
@@ -434,6 +473,8 @@ export class EditorHost implements EditorPort, SettingsTarget {
     return [
       essentials,
       this.gutters.of(this.guttersExtension()),
+      changeMarkers({ showDiff: () => this.callbacks.onShowChanges() }),
+      this.blame.of(this.blameExtension(id)),
       this.wrapping.of(this.wrappingExtension()),
       this.indentation.of(this.indentationExtension()),
       this.language.of([]),
@@ -465,6 +506,14 @@ export class EditorHost implements EditorPort, SettingsTarget {
     }
     const doc = this.docs.get(id);
     if (doc) doc.state = doc.state.update(spec).state;
+  }
+
+  private blameExtension(id: string): Extension {
+    if (!this.blameOn) return [];
+    return blameMarkers({
+      load: (text) => this.callbacks.onBlameRequest(id, text),
+      show: (hash) => this.callbacks.onShowCommit(hash),
+    });
   }
 
   /** Applies effects to every tab, on screen or not. */

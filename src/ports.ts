@@ -2,9 +2,17 @@
 // production (`platform/`, `ui/`); tests implement them with fakes.
 
 import type {
+  Blame,
+  BranchInfo,
+  CommitRequest,
+  FileChange,
+  GitCommit,
+  LogQuery,
+  StashEntry,
   DirEntry,
   ExternalRequest,
   FolderComparison,
+  GitDetection,
   FileContents,
   FileList,
   Manifest,
@@ -20,6 +28,8 @@ export interface Backend {
   saveManifest(manifest: Manifest): Promise<void>;
   readFile(path: string): Promise<FileContents>;
   writeFile(path: string, contents: string): Promise<{ modified: number | null }>;
+  /** Creates an empty file; rejects if the path already exists. */
+  createFile(path: string): Promise<void>;
   /** Modification times, `null` for files that do not exist. */
   statFiles(paths: string[]): Promise<(number | null)[]>;
   isDirectory(path: string): Promise<boolean>;
@@ -40,6 +50,49 @@ export interface Backend {
   closeFolder(): Promise<void>;
   /** Which files differ between two or three folders. */
   compareFolders(roots: string[]): Promise<FolderComparison>;
+  /** Commits the files of `request`; resolves with Git's summary line. */
+  gitCommit(folder: string, request: CommitRequest): Promise<string>;
+  /** Throws away the changes to `paths` (relative to the repository root). */
+  gitRollback(folder: string, paths: string[]): Promise<void>;
+  /** Stages `paths` (relative to the repository root). */
+  gitStage(folder: string, paths: string[]): Promise<void>;
+  /** The last commit's message; `null` before the first commit. */
+  gitHeadMessage(folder: string): Promise<string | null>;
+  gitBranches(folder: string): Promise<BranchInfo[]>;
+  gitCheckout(folder: string, name: string, remote: boolean): Promise<void>;
+  gitCreateBranch(folder: string, name: string, start: string | null): Promise<void>;
+  gitRenameBranch(folder: string, from: string, to: string): Promise<void>;
+  gitDeleteBranch(folder: string, name: string, force: boolean): Promise<void>;
+  gitMerge(folder: string, name: string): Promise<string>;
+  gitRebase(folder: string, onto: string): Promise<string>;
+  /** The merge or rebase in progress, if any. */
+  gitOperation(folder: string): Promise<"merge" | "rebase" | null>;
+  /** Gives up the merge or rebase in progress. */
+  gitAbort(folder: string): Promise<void>;
+  gitStashPush(folder: string, message: string, includeUntracked: boolean): Promise<string>;
+  gitStashList(folder: string): Promise<StashEntry[]>;
+  gitStashApply(folder: string, index: number, pop: boolean): Promise<string>;
+  gitFetch(folder: string): Promise<string>;
+  gitPull(folder: string): Promise<string>;
+  gitPush(folder: string): Promise<string>;
+  /** Subjects of the commits a push would send. */
+  gitOutgoing(folder: string): Promise<string[]>;
+  /** Stops the running fetch, pull or push. */
+  /** Stops the fetch, pull or push running in `folder`. */
+  gitCancel(folder: string): Promise<void>;
+  gitLog(folder: string, query: LogQuery): Promise<GitCommit[]>;
+  gitCommitChanges(folder: string, hash: string): Promise<FileChange[]>;
+  gitDiffNames(folder: string, from: string, to: string): Promise<FileChange[]>;
+  /** `path` (relative to the repository root) at `rev`; `null` if it did not exist. */
+  gitShowFile(folder: string, rev: string, path: string): Promise<string | null>;
+  /** A file's path relative to its repository root. */
+  gitRelativePath(path: string): Promise<string>;
+  /** Who last changed each line of `path`, as it would be with `text`. */
+  gitBlame(path: string, text: string): Promise<Blame>;
+  /** What change markers compare `path` against, or `null` for no markers. */
+  gitBaseText(path: string): Promise<string | null>;
+  /** Whether `folder` is in a Git repository, and its status if so. */
+  gitStatus(folder: string): Promise<GitDetection>;
   /** `path` as of the last Git commit. */
   gitHeadVersion(path: string): Promise<string>;
   /** The diff or merge this window was opened for, if any. */
@@ -50,7 +103,7 @@ export interface Backend {
 
 /** An entry of a context menu. */
 export type MenuItem =
-  | { label: string; action: () => void; enabled?: boolean }
+  | { label: string; action: () => void; enabled?: boolean; checked?: boolean }
   | { separator: true }
   /** Cut, Copy and Paste as the system provides them. */
   | { native: "cut" | "copy" | "paste" };
@@ -67,8 +120,15 @@ export interface TextRange {
   text: string;
 }
 
+/** Commit message drafts, kept per repository so they survive restarts. */
+export interface Drafts {
+  load(root: string): string;
+  save(root: string, message: string): void;
+}
+
 export interface Clipboard {
   readText(): Promise<string>;
+  writeText(text: string): Promise<void>;
 }
 
 export interface Dialogs {
@@ -109,12 +169,23 @@ export interface EditorPort {
   show(id: string): void;
   close(id: string): void;
   getText(id: string): string;
+  /** The first `length` characters of a tab's text: cheap however long the text is. */
+  getTextStart(id: string, length: number): string;
   getViewState(id: string): ViewState;
   setFileName(id: string, fileName: string): void;
   /** Replaces a tab's text with new contents from disk, keeping it undoable. */
   replaceText(id: string, content: string): void;
   /** Changes a tab's text as if the user had typed it (marks it unsaved). */
   editText(id: string, content: string): void;
+  /**
+   * Sets the text change markers compare tab `id` against (its last
+   * committed text); `null` shows no markers.
+   */
+  setChangeBase(id: string, base: string | null): void;
+  /** Moves the cursor to the next (or previous) change since the last commit. */
+  goToChange(direction: 1 | -1): void;
+  /** Shows or hides who last changed each line. */
+  toggleBlame(): void;
   /** Shows no tab at all (a folder window with nothing open). */
   clear(): void;
   /** The main selection of tab `id`, or `null` if nothing is selected. */

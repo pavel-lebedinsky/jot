@@ -27,13 +27,15 @@ export interface PickItem<T> {
 
 export interface PickerPort {
   pick<T>(options: { placeholder: string; items: PickItem<T>[] }): Promise<T | null>;
+  /** Asks for a line of text; `null` if cancelled. */
+  ask(options: { placeholder: string; initial?: string }): Promise<string | null>;
 }
 
 export interface WorkspaceDeps {
   app: App;
   backend: Pick<
     Backend,
-    "listFiles" | "searchFiles" | "isDirectory" | "openFolder" | "closeFolder"
+    "listFiles" | "searchFiles" | "isDirectory" | "openFolder" | "closeFolder" | "createFile"
   >;
   dialogs: Pick<Dialogs, "pickFolder" | "showError">;
   sidebar: SidebarPort;
@@ -80,6 +82,25 @@ export class Workspace {
     }
   }
 
+  /** Asks for a name, creates that empty file in `dir`, and opens it. */
+  async newFile(dir: string): Promise<void> {
+    const name = (await this.deps.picker.ask({ placeholder: "New file name" }))?.trim();
+    if (!name) return;
+    if (/[\\/]/.test(name) || name === "." || name === "..") {
+      await this.deps.dialogs.showError("A file name cannot contain slashes.");
+      return;
+    }
+    const path = joinPath(dir, name);
+    try {
+      await this.deps.backend.createFile(path);
+    } catch (error) {
+      await this.deps.dialogs.showError(errorMessage(error));
+      return;
+    }
+    this.deps.sidebar.refresh();
+    await this.deps.app.openPath(path);
+  }
+
   /** Puts the folder away with its tabs; an empty window takes this one's place. */
   async closeFolder(): Promise<void> {
     if (this.folder === null) return;
@@ -123,7 +144,7 @@ export class Workspace {
   async activateView(view: SidebarView): Promise<void> {
     const { sidebarVisible, sidebarView } = this.state;
     if (sidebarVisible && sidebarView === view) this.setSidebarVisible(false);
-    else await this.setSidebarView(view, view === "search");
+    else await this.setSidebarView(view, view !== "files");
   }
 
   /** The sidebar was dragged to `width`; too narrow means collapse. */

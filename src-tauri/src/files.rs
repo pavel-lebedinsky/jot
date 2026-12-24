@@ -64,6 +64,16 @@ fn modified_ms(meta: &fs::Metadata) -> Option<u64> {
 ///
 /// Existing permissions are kept, and writing through a symlink updates the
 /// file it points to instead of replacing the link.
+/// Creates an empty file at `path`, never replacing an existing one.
+pub fn create_new(path: &Path) -> Result<()> {
+    fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)
+        .at(path)?;
+    Ok(())
+}
+
 pub fn write_text_atomic(path: &Path, contents: &str) -> Result<()> {
     let target = resolve_write_target(path)?;
     let dir = match target.parent() {
@@ -152,6 +162,17 @@ mod tests {
         write_text_atomic(&path, "first").unwrap();
         write_text_atomic(&path, "second").unwrap();
         assert_eq!(fs::read_to_string(&path).unwrap(), "second");
+    }
+
+    #[test]
+    fn creates_an_empty_file_but_never_replaces_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("new.txt");
+        create_new(&path).unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), "");
+        fs::write(&path, "kept").unwrap();
+        assert!(create_new(&path).is_err());
+        assert_eq!(fs::read_to_string(&path).unwrap(), "kept");
     }
 
     #[test]

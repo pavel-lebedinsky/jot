@@ -67,6 +67,12 @@ pub async fn write_file(path: PathBuf, contents: String) -> Result<WriteResult> 
     .await
 }
 
+/// Creates an empty file; fails if something with that name already exists.
+#[tauri::command]
+pub async fn create_file(path: PathBuf) -> Result<()> {
+    blocking(move || files::create_new(&path)).await
+}
+
 /// Modification times of `paths`, `None` for files that no longer exist.
 #[tauri::command]
 pub async fn stat_files(paths: Vec<PathBuf>) -> Result<Vec<Option<u64>>> {
@@ -240,6 +246,174 @@ fn reveal(path: &Path) -> Result<()> {
 #[tauri::command]
 pub async fn compare_folders(roots: Vec<PathBuf>) -> Result<dircompare::FolderComparison> {
     blocking(move || dircompare::compare(&roots, dircompare::MAX_COMPARED_FILES)).await
+}
+
+/// Whether `folder` is in a Git repository and, if so, its status.
+#[tauri::command]
+pub async fn git_status(folder: PathBuf) -> Result<git::Detection> {
+    blocking(move || git::status(&folder)).await
+}
+
+/// Commits the selected files of the repository containing `folder`.
+#[tauri::command]
+pub async fn git_commit(folder: PathBuf, request: git::CommitRequest) -> Result<String> {
+    blocking(move || git::commit(&folder, &request)).await
+}
+
+/// Throws away the changes to `paths` (relative to the repository's top folder).
+#[tauri::command]
+pub async fn git_rollback(folder: PathBuf, paths: Vec<String>) -> Result<()> {
+    blocking(move || git::rollback(&folder, &paths)).await
+}
+
+/// Stages `paths` (relative to the repository's top folder).
+#[tauri::command]
+pub async fn git_stage(folder: PathBuf, paths: Vec<String>) -> Result<()> {
+    blocking(move || git::stage(&folder, &paths)).await
+}
+
+/// The last commit's message; `None` before the first commit.
+#[tauri::command]
+pub async fn git_head_message(folder: PathBuf) -> Result<Option<String>> {
+    blocking(move || git::head_message(&folder)).await
+}
+
+// Branches, remotes, stashes and history. Each is a thin wrapper over `git::branches` or `git::history`.
+
+#[tauri::command]
+pub async fn git_branches(folder: PathBuf) -> Result<Vec<git::branches::BranchInfo>> {
+    blocking(move || git::branches::list(&folder)).await
+}
+
+#[tauri::command]
+pub async fn git_checkout(folder: PathBuf, name: String, remote: bool) -> Result<()> {
+    blocking(move || git::branches::checkout(&folder, &name, remote)).await
+}
+
+#[tauri::command]
+pub async fn git_create_branch(folder: PathBuf, name: String, start: Option<String>) -> Result<()> {
+    blocking(move || git::branches::create(&folder, &name, start.as_deref())).await
+}
+
+#[tauri::command]
+pub async fn git_rename_branch(folder: PathBuf, from: String, to: String) -> Result<()> {
+    blocking(move || git::branches::rename(&folder, &from, &to)).await
+}
+
+#[tauri::command]
+pub async fn git_delete_branch(folder: PathBuf, name: String, force: bool) -> Result<()> {
+    blocking(move || git::branches::delete(&folder, &name, force)).await
+}
+
+#[tauri::command]
+pub async fn git_merge(folder: PathBuf, name: String) -> Result<String> {
+    blocking(move || git::branches::merge(&folder, &name)).await
+}
+
+#[tauri::command]
+pub async fn git_rebase(folder: PathBuf, onto: String) -> Result<String> {
+    blocking(move || git::branches::rebase(&folder, &onto)).await
+}
+
+#[tauri::command]
+pub async fn git_operation(folder: PathBuf) -> Result<Option<&'static str>> {
+    blocking(move || git::branches::operation(&folder)).await
+}
+
+#[tauri::command]
+pub async fn git_abort(folder: PathBuf) -> Result<()> {
+    blocking(move || git::branches::abort(&folder)).await
+}
+
+#[tauri::command]
+pub async fn git_stash_push(
+    folder: PathBuf,
+    message: String,
+    include_untracked: bool,
+) -> Result<String> {
+    blocking(move || git::branches::stash_push(&folder, &message, include_untracked)).await
+}
+
+#[tauri::command]
+pub async fn git_stash_list(folder: PathBuf) -> Result<Vec<git::branches::StashEntry>> {
+    blocking(move || git::branches::stash_list(&folder)).await
+}
+
+#[tauri::command]
+pub async fn git_stash_apply(folder: PathBuf, index: usize, pop: bool) -> Result<String> {
+    blocking(move || git::branches::stash_apply(&folder, index, pop)).await
+}
+
+#[tauri::command]
+pub async fn git_fetch(folder: PathBuf) -> Result<String> {
+    blocking(move || git::branches::fetch(&folder)).await
+}
+
+#[tauri::command]
+pub async fn git_pull(folder: PathBuf) -> Result<String> {
+    blocking(move || git::branches::pull(&folder)).await
+}
+
+#[tauri::command]
+pub async fn git_push(folder: PathBuf) -> Result<String> {
+    blocking(move || git::branches::push(&folder)).await
+}
+
+#[tauri::command]
+pub async fn git_outgoing(folder: PathBuf) -> Result<Vec<String>> {
+    blocking(move || git::branches::outgoing(&folder)).await
+}
+
+#[tauri::command]
+pub async fn git_log(
+    folder: PathBuf,
+    query: git::history::LogQuery,
+) -> Result<Vec<git::history::Commit>> {
+    blocking(move || git::history::log(&folder, &query)).await
+}
+
+#[tauri::command]
+pub async fn git_commit_changes(
+    folder: PathBuf,
+    hash: String,
+) -> Result<Vec<git::history::FileChange>> {
+    blocking(move || git::history::commit_changes(&folder, &hash)).await
+}
+
+#[tauri::command]
+pub async fn git_diff_names(
+    folder: PathBuf,
+    from: String,
+    to: String,
+) -> Result<Vec<git::history::FileChange>> {
+    blocking(move || git::history::diff_names(&folder, &from, &to)).await
+}
+
+#[tauri::command]
+pub async fn git_show_file(folder: PathBuf, rev: String, path: String) -> Result<Option<String>> {
+    blocking(move || git::history::show_file(&folder, &rev, &path)).await
+}
+
+#[tauri::command]
+pub async fn git_relative_path(path: PathBuf) -> Result<String> {
+    blocking(move || git::history::relative_path(&path)).await
+}
+
+#[tauri::command]
+pub async fn git_blame(path: PathBuf, text: String) -> Result<git::history::Blame> {
+    blocking(move || git::history::blame(&path, &text)).await
+}
+
+/// Stops the fetch, pull or push that is running.
+#[tauri::command]
+pub fn git_cancel(folder: PathBuf) {
+    git::branches::cancel(&folder);
+}
+
+/// The text change markers compare `path` against; `None` if there should be none.
+#[tauri::command]
+pub async fn git_base_text(path: PathBuf) -> Result<Option<String>> {
+    blocking(move || git::base_text(&path)).await
 }
 
 /// `path` as of the last Git commit.

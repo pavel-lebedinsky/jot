@@ -1,3 +1,4 @@
+import type { LogSession } from "./gitlog";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { App } from "./app";
@@ -33,6 +34,12 @@ class FakeView implements CompareViewPort {
   folders: FolderRequest | null = null;
   /** What the user does in the folder list before closing it. */
   browseFolders: (request: FolderRequest) => Promise<void> = () => Promise.resolve();
+
+  logs: LogSession[] = [];
+  showLog(session: LogSession): Promise<void> {
+    this.logs.push(session);
+    return Promise.resolve();
+  }
 
   showDiff3(request: Diff3Request): Promise<Diff3Result> {
     this.diff3 = request;
@@ -84,7 +91,10 @@ describe("Compare", () => {
       editor,
       backend,
       dialogs,
-      clipboard: { readText: () => Promise.resolve(clipboardText) },
+      clipboard: {
+        readText: () => Promise.resolve(clipboardText),
+        writeText: () => Promise.resolve(),
+      },
       view,
     });
     await app.start();
@@ -310,6 +320,108 @@ describe("Compare", () => {
       await compare.folders(["/a", "/b"]);
       expect(view.folders).toBeNull();
       expect(dialogs.showError).toHaveBeenCalledWith("not a folder");
+    });
+  });
+
+  describe("file against its last commit", () => {
+    it("shows the committed text read-only against the file, which can be edited", async () => {
+      backend.touch("/p/a.txt", "now\n");
+      backend.gitBaseText.mockResolvedValue("then\n");
+
+      await compare.fileWithLastCommit("/p/a.txt");
+
+      expect(view.diff).toMatchObject({
+        left: { title: "a.txt (last commit)", text: "then\n", editable: false },
+        right: { text: "now\n", editable: true },
+      });
+    });
+
+    it("compares a new file with nothing", async () => {
+      backend.touch("/p/new.txt", "all new\n");
+      await compare.fileWithLastCommit("/p/new.txt");
+      expect(view.diff?.left.text).toBe("");
+    });
+
+    it("puts edits into the file's tab", async () => {
+      backend.touch("/p/a.txt", "now\n");
+      backend.gitBaseText.mockResolvedValue("then\n");
+      view.answerDiff = (r) => ({ left: r.left.text, right: "then\n" });
+      await compare.fileWithLastCommit("/p/a.txt");
+      const tab = app.openTabs.find((t) => t.path === "/p/a.txt");
+      expect(tab && editor.getText(tab.id)).toBe("then\n");
+    });
+  });
+
+  describe("two versions from history", () => {
+    it("shows two old versions read-only", async () => {
+      await compare.versions({
+        fileName: "a.txt",
+        left: { title: "a.txt @ 111", text: "one\r\n" },
+        right: { title: "a.txt @ 222", text: "two\n" },
+      });
+      expect(view.diff).toMatchObject({
+        title: "a.txt @ 111 ↔ a.txt @ 222",
+        fileName: "a.txt",
+        left: { text: "one\n", editable: false },
+        right: { text: "two\n", editable: false },
+      });
+    });
+
+    it("shows an old version against the working file, whose edits go to its tab", async () => {
+      backend.touch("/p/a.txt", "now\n");
+      view.answerDiff = (r) => ({ left: r.left.text, right: "edited\n" });
+      await compare.versions({
+        fileName: "a.txt",
+        left: { title: "a.txt @ 111", text: "then\n" },
+        right: { path: "/p/a.txt" },
+      });
+      expect(view.diff?.right).toMatchObject({
+        title: "a.txt (current)",
+        text: "now\n",
+        editable: true,
+      });
+      const tab = app.openTabs.find((t) => t.path === "/p/a.txt");
+      expect(tab && editor.getText(tab.id)).toBe("edited\n");
+    });
+
+    it("uses the unsaved text of an open tab, and leaves it alone without edits", async () => {
+      const id = await openFile("/p/a.txt", "saved\n");
+      editor.type(id, "unsaved\n");
+      await compare.versions({
+        fileName: "a.txt",
+        left: { title: "old", text: "then\n" },
+        right: { path: "/p/a.txt" },
+      });
+      expect(view.diff?.right.text).toBe("unsaved\n");
+      expect(editor.getText(id)).toBe("unsaved\n");
+    });
+
+    it("shows nothing when the working file cannot be read", async () => {
+      await compare.versions({
+        fileName: "gone.txt",
+        left: { title: "old", text: "then\n" },
+        right: { path: "/p/gone.txt" },
+      });
+      expect(view.diff).toBeNull();
+    });
+  });
+
+  describe("resolving a file by path", () => {
+    const conflicted = "top\n<<<<<<< HEAD\nmine\n=======\ntheirs\n>>>>>>> feature\nend\n";
+
+    it("opens it, applies the merge and saves it", async () => {
+      backend.touch("/p/c.txt", conflicted);
+      view.answerMerge = () => ({ applied: true, text: "top\nmine\nend\n" });
+
+      expect(await compare.resolveFile("/p/c.txt")).toBe(true);
+
+      expect(backend.files.get("/p/c.txt")?.content).toBe("top\nmine\nend\n");
+    });
+
+    it("saves nothing when the merge is cancelled", async () => {
+      backend.touch("/p/c.txt", conflicted);
+      expect(await compare.resolveFile("/p/c.txt")).toBe(false);
+      expect(backend.files.get("/p/c.txt")?.content).toBe(conflicted);
     });
   });
 

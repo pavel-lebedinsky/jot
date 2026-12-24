@@ -4,8 +4,8 @@
 
 import { diskStatus } from "./core/disk";
 import { SessionPersister } from "./core/persister";
-import { TabList, type TabPatch } from "./core/tabs";
-import { basename, errorMessage, tabTitle } from "./core/text";
+import { type Tab, TabList, type TabPatch } from "./core/tabs";
+import { basename, errorMessage, TITLE_SCAN, tabTitle } from "./core/text";
 import {
   DEFAULT_WORKSPACE,
   MANIFEST_VERSION,
@@ -51,6 +51,7 @@ export class App {
   private readonly persister: SessionPersister;
   private readonly savedListeners: ((path: string) => void)[] = [];
   private readonly activeListeners: ((path: string | null) => void)[] = [];
+  private readonly openedListeners: ((tab: OpenTab) => void)[] = [];
   private workspaceState: WorkspaceState = DEFAULT_WORKSPACE;
   private started = false;
   private checkingDisk = false;
@@ -150,7 +151,12 @@ export class App {
 
   get activeTab(): OpenTab | null {
     const tab = this.tabs.active;
-    return tab ? { id: tab.id, title: tabTitle(tab.path), path: tab.path } : null;
+    return tab ? { id: tab.id, title: this.titleOf(tab), path: tab.path } : null;
+  }
+
+  /** Whether the file open at `path` has edits that are not saved. */
+  hasUnsavedChanges(path: string): boolean {
+    return this.tabs.findByPath(path)?.dirty ?? false;
   }
 
   /** False in a folder window whose tabs were all closed. */
@@ -159,7 +165,7 @@ export class App {
   }
 
   get openTabs(): OpenTab[] {
-    return this.tabs.all.map((tab) => ({ id: tab.id, title: tabTitle(tab.path), path: tab.path }));
+    return this.tabs.all.map((tab) => ({ id: tab.id, title: this.titleOf(tab), path: tab.path }));
   }
 
   newTab(): void {
@@ -178,7 +184,7 @@ export class App {
   async closeTab(id = this.tabs.activeId): Promise<void> {
     const tab = id === null ? undefined : this.tabs.get(id);
     if (!tab) return;
-    if (tab.dirty && !(await this.deps.dialogs.confirmDiscard(tabTitle(tab.path)))) return;
+    if (tab.dirty && !(await this.deps.dialogs.confirmDiscard(this.titleOf(tab)))) return;
     this.removeTab(tab.id);
     // A folder window may be left empty; a plain window always has a tab.
     if (this.tabs.all.length === 0 && this.workspaceState.folder === null) this.newTab();
@@ -247,6 +253,11 @@ export class App {
     this.savedListeners.push(listener);
   }
 
+  /** Calls `listener` with every tab opened after the session was restored. */
+  onTabOpened(listener: (tab: OpenTab) => void): void {
+    this.openedListeners.push(listener);
+  }
+
   /** Calls `listener` with the active tab's path whenever the tabs change. */
   onTabsChanged(listener: (activePath: string | null) => void): void {
     this.activeListeners.push(listener);
@@ -256,8 +267,11 @@ export class App {
 
   /** Called by the editor whenever the user changes a tab's text. */
   onTextChanged(id: string): void {
-    if (!this.tabs.get(id)?.dirty) {
-      this.tabs.update(id, { dirty: true });
+    const tab = this.tabs.get(id);
+    const becameDirty = !tab?.dirty;
+    if (becameDirty) this.tabs.update(id, { dirty: true });
+    // An unsaved tab is named after its text: redraw when an edit renames it.
+    if (becameDirty || (tab.path === null && this.titleOf(tab) !== this.shownTitles.get(id))) {
       this.render();
     }
     this.persister.contentChanged(id);
@@ -343,6 +357,9 @@ export class App {
     const tab = this.tabs.add({ path, dirty: false, diskModified });
     this.deps.editor.open(tab.id, content, fileName(path), null);
     this.activate(tab.id);
+    for (const listener of this.openedListeners) {
+      listener({ id: tab.id, title: tabTitle(path), path });
+    }
   }
 
   private removeTab(id: string): void {
@@ -362,6 +379,11 @@ export class App {
     this.deps.editor.show(id);
     this.persister.stateChanged();
     this.render();
+  }
+
+  private titleOf(tab: Tab): string {
+    if (tab.path !== null) return tabTitle(tab.path);
+    return tabTitle(null, this.deps.editor.getTextStart(tab.id, TITLE_SCAN));
   }
 
   private updateTab(id: string, patch: TabPatch): void {
@@ -415,11 +437,16 @@ export class App {
     };
   }
 
+  /** The titles the tab bar shows, to redraw only when one changes. */
+  private readonly shownTitles = new Map<string, string>();
+
   private render(): void {
+    this.shownTitles.clear();
+    for (const tab of this.tabs.all) this.shownTitles.set(tab.id, this.titleOf(tab));
     this.deps.tabBar.render(
       this.tabs.all.map((tab) => ({
         id: tab.id,
-        title: tabTitle(tab.path),
+        title: this.shownTitles.get(tab.id) ?? this.titleOf(tab),
         tooltip:
           tab.path === null ? tabTitle(null) : `${tab.path}${tab.deleted ? " (deleted)" : ""}`,
         dirty: tab.dirty,
@@ -431,7 +458,7 @@ export class App {
     // With several windows, the folder name tells them apart.
     const folder = this.workspaceState.folder;
     const parts = [
-      active ? `${active.dirty ? "• " : ""}${tabTitle(active.path)}` : null,
+      active ? `${active.dirty ? "• " : ""}${this.titleOf(active)}` : null,
       folder === null ? null : basename(folder),
       "Jot",
     ];

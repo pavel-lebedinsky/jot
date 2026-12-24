@@ -1,0 +1,5 @@
+# The git settings the Rust tests run with on macOS and Linux (see
+# scripts/check.sh), in place of the machine's own. It turns on what Git for
+# Windows turns on by default, so tests that depend on it fail everywhere.
+[core]
+	autocrlf = true

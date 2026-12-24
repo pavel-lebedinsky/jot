@@ -14,14 +14,16 @@ but not yet released.
 
 ### Files and tabs
 
-| Feature                                                                                             | Shortcut                        |
-| --------------------------------------------------------------------------------------------------- | ------------------------------- |
-| New tab / Open files / Open folder                                                                  | Cmd+N / Cmd+O / Cmd+Shift+O     |
-| Save / Save As / Save All                                                                           | Cmd+S / Cmd+Shift+S / Cmd+Alt+S |
-| Close tab (asks before discarding unsaved changes)                                                  | Cmd+W, middle-click             |
-| Next / previous tab                                                                                 | Ctrl+Tab / Ctrl+Shift+Tab       |
-| Reveal the current file in Finder                                                                   | File menu                       |
-| Open from Finder ("Open With"), the Dock icon, drag and drop onto the window, or `open -a Jot file` | —                               |
+| Feature                                                                                             | Shortcut                                               |
+| --------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
+| New tab / Open files / Open folder                                                                  | Cmd+N / Cmd+O / Cmd+Shift+O                            |
+| New tab from the tab bar                                                                            | **+** at its right end, or double-click its empty part |
+| Go to any open tab from a list (the active one checked, unsaved ones marked ●)                      | **⌄** at the tab bar's right end                       |
+| Save / Save As / Save All                                                                           | Cmd+S / Cmd+Shift+S / Cmd+Alt+S                        |
+| Close tab (asks before discarding unsaved changes)                                                  | Cmd+W, middle-click                                    |
+| Next / previous tab                                                                                 | Ctrl+Tab / Ctrl+Shift+Tab                              |
+| Reveal the current file in Finder                                                                   | File menu                                              |
+| Open from Finder ("Open With"), the Dock icon, drag and drop onto the window, or `open -a Jot file` | —                                                      |
 
 ### Windows
 
@@ -45,6 +47,17 @@ window closes:
 - **Open Folder** shows the folder in its own window, restoring the files it had open. If the
   folder is already open, its window comes forward. An empty window (one blank Untitled tab)
   is reused instead of being left behind.
+- **File → Open Recent** lists the last 10 folders you opened, newest first, each once, under
+  its folder name (with its location added when two share a name). Picking one behaves like
+  Open Folder. **Clear Recent Folders** empties the list. Folders that no longer exist are
+  left out; picking one that has gone since removes it and says so.
+- **New File…** is the first entry of the file tree's context menu (also on empty space in the
+  tree). It asks for a name, creates the empty file inside the folder (beside the file if you
+  right-clicked one) and opens it. It never replaces an existing file.
+- **Unsaved tabs** are titled after the first line of their text that is not blank, cut to 20
+  characters with `...` when longer; with no text they are "Untitled".
+- **Many tabs**: tabs shrink to a readable width, then the tab bar scrolls; **‹** and **›**
+  appear at its right end while tabs don't fit (a mouse wheel scrolls it too).
 - **Close Folder** puts the folder away with its tabs and leaves an empty window.
 - A folder window with no files open shows nothing but a few hints (Go to File, Open File,
   New Tab); closing its last tab leaves it that way instead of opening an empty Untitled
@@ -74,7 +87,8 @@ does the same). **Drag** the sidebar's right edge to resize it, **double-click**
 reset its width, or drag it very narrow to collapse it. Each window remembers its sidebar's
 width and state.
 
-The **file tree** shows an icon for each kind of file in the theme's colors. Click a folder
+The **file tree** lists everything in a folder, hidden files and folders such as `.git` and
+`.DS_Store` included (Go to File and Find in Files still skip hidden and ignored files). It shows an icon for each kind of file in the theme's colors. Click a folder
 (or its arrow) to expand it. Select several rows as in Finder: **Cmd+click** adds or removes a
 row, **Shift+click** selects a range. **Right-click** shows what can be done with the
 selection: open files, compare two or three files or folders (see below), compare a file
@@ -168,6 +182,90 @@ git config --global mergetool.jot.trustExitCode true
 
 Then `git difftool` and `git mergetool` open each file in its own Jot window; applying a merge
 writes the file and tells Git it is resolved, cancelling leaves it unresolved.
+
+### Git
+
+In a folder inside a Git repository, Jot shows Git state (it needs `git` 2.25 or newer):
+
+- **File tree colors**: modified and renamed files blue, added green, untracked brown, deleted
+  red and struck through, conflicted red and bold, ignored gray and dimmed. Folders containing
+  changes are colored too, and everything inside an ignored folder is dimmed. Hover a row for
+  its state.
+- **Branch in the status bar**: `⎇ main* ↑2 ↓1` is the branch, `*` for uncommitted changes, and commits ahead of / behind its upstream. A long name is cut short with an ellipsis (hover for
+  the whole name); the counts always stay visible. A detached
+  `HEAD` shows its commit. Outside a repository nothing is shown. If Git cannot be used (not
+  installed, older than 2.25, or refusing the folder) nothing is shown either; the reason is
+  written to the developer console.
+
+- **Change markers** beside the line numbers show how the file differs from its last commit:
+  a green bar for added lines, a blue bar for changed lines, a small red triangle where lines
+  were deleted. They update as you type. **Click** a bar to see the old text, with **Rollback**
+  (puts the old lines back as an ordinary, undoable edit) and **Show Diff**. **Go → Next /
+  Previous Change** (Cmd+Option+Down / Up) jumps between changes. Staging does not hide
+  changes; a file that is staged but not committed yet is all green; untracked and conflicted
+  files have no markers.
+
+- **Commit panel** (Cmd+K, or the third button on the activity bar, which shows the number of
+  changed files; only in a repository): changes are listed as _Changes_ (ticked) and
+  _Unversioned Files_ (not ticked), with _Merge Conflicts_ on top. Tick what to commit, type a
+  message (Cmd+Enter commits) and press **Commit**. Only the ticked files go into the commit;
+  anything else you had staged stays staged. _Amend last commit_ loads the last message. If a
+  hook rejects the commit, its output is shown and your message is kept. The message is kept
+  per repository as a draft. Right-click a file for **Show Diff** (the last commit against the
+  file, which you can edit), **Open** and **Rollback** (asks first; refused while the file has
+  unsaved edits). A conflicted file offers **Resolve…** (the three-way merge; applying saves
+  and stages the file) and **Mark as Resolved**. While a merge is in progress the button reads
+  _Commit Merge_ and commits everything staged.
+
+- **Context menus** carry the Git entries that apply to what you clicked. In the file tree and
+  the editor: Show History / Show Folder History, Compare with Last Commit (modified files),
+  Compare with Branch…, Annotate with Git Blame (editor), Resolve Conflicts… (conflicted
+  files), Commit File… / Commit Directory… (opens the commit panel with just that ticked), Add
+  to Git (untracked) and Rollback… (changed). Ignored files and folders outside a repository
+  get none; a file that is only staged gets no history entries (it has none yet). The commit
+  panel's menu adds Show History and Compare with Branch….
+- **Branches** (click the branch in the status bar, or Cmd+Option+B): local branches, then
+  remote ones that have no local twin. Pick one for **Checkout** (asks whether to carry
+  uncommitted changes over or stash them first), **New Branch from Here…**, **Rename…**,
+  **Delete** (asks again for a branch with unmerged commits), **Merge into Current**,
+  **Rebase Current onto This** and **Compare with Current** (the files that differ, each
+  opening a diff). Merge and rebase conflicts are resolved in the commit panel.
+- **Git menu**: Fetch, Pull (your own `pull.rebase` setting applies), Push… (lists the commits
+  that will go out; a branch without an upstream is published to `origin`; a rejected push
+  offers to pull first), Cancel, Stash Changes… / Unstash Changes… (pop or apply), and Abort
+  Merge or Rebase…. While a fetch, pull or push runs the status bar says so; click it to cancel.
+- **Git Log** (_Git → Show Log…_) opens its own view over the editor, in the manner of
+  JetBrains' Git tool window. A table of commits (branch, remote and tag labels, subject,
+  author, age) fills the top, 100 more loading as you scroll. Colored branch tracks run down
+  its left side, showing where branches start and merge (a ring marks a merge commit); "All
+  branches" shows every branch side by side. They are left out while filtering by text or
+  author, which leaves gaps Git cannot bridge. Below it, the selected commit's
+  changed files are on the left and its full message, author, date and parents on the right.
+  Filter by message text, author, or branch (current, all, or any). Double-click a file for its
+  diff against the commit's first parent (merge commits too). Right-click a commit for Copy
+  Hash, Copy Message and New Branch from Here…; right-click a file for Show Diff, Compare with
+  Local, Open Local File, Show History for File and Copy Path. ↑/↓/Page keys move; Enter (or
+  →) opens a commit's only file, or moves to its file list, where ↑/↓ and Enter work the same
+  and ← goes back. Esc clears a search field, otherwise closes.
+- **File and folder history** (_Show History_ in the editor's and the file tree's right-click
+  menus, or _Git → Show File History…_): the same view limited to one file, following renames,
+  or to a folder. The file is in bold in each commit's file list; double-click a commit, or
+  press Enter, to see its change to that file; _Compare with Local_ puts the old version beside
+  the file you are editing. **Compare → With Branch… / With Revision…** compare the active file
+  with another version.
+- **Blame** (_Git → Toggle Blame_): a gutter beside the line numbers with the author and date of
+  each line, shaded by age. Hover for the commit message, click for the commit's actions. It
+  blames the text in the editor, so lines you typed read "Not Committed Yet".
+
+Jot runs the `git` command, so your own Git config, SSH keys and credential helpers apply.
+It never waits for a password prompt (`GIT_TERMINAL_PROMPT=0`) and never takes the index lock
+for status reads (`GIT_OPTIONAL_LOCKS=0`), so it does not get in the way of Git in a terminal.
+The status refreshes on start, when a file is saved and when the window gets focus.
+
+The plan is in [`docs/plans/git.md`](docs/plans/git.md); how to test all of this by hand,
+with throwaway repositories from `scripts/git-fixtures.sh`, is in
+[`docs/plans/git-e2e.md`](docs/plans/git-e2e.md). Not done:
+read-only tabs for old versions, asking for HTTPS passwords (use a credential helper or SSH).
 
 ### Settings
 
@@ -272,6 +370,14 @@ src/                     Frontend (TypeScript)
   compare.ts             What to compare or merge, and applying the outcome
   preferences.ts         Loading, applying and updating settings.json
   commands.ts            Every command id and title (shared with the native menu)
+  git.ts                 Git state for the window's folder: refreshes, tree colors, branch
+  gitcontext.ts          The latest status and absolute ↔ repository-relative paths, for menus
+  changes.ts             Which committed text each open tab's change markers compare with
+  commit.ts              The commit panel: file list, message, commit, rollback, conflicts
+  branches.ts            The branch popup and its actions; stash and unstash
+  remote.ts              Fetch, pull and push, one at a time, with progress and cancel
+  history.ts             Opening the log and file history; comparing with branches and revisions
+  gitlog.ts              The log view's controller: commits, filters, a commit's files, menus
   handlers.ts            What each command does
   menus.ts               What the file tree and editor context menus offer
   core/                  Pure logic, no DOM or Tauri imports, fully unit-tested
@@ -281,6 +387,10 @@ src/                     Frontend (TypeScript)
     fuzzy.ts             Fuzzy matching and ranking for the pickers
     linediff.ts          Line diff (Myers), also for ignoring whitespace and aligning panes
     dircompare.ts        Describing folder comparison results
+    gitstatus.ts         Git status codes to tree states, folding to folders, branch label
+    loggraph.ts          Branch tracks for the Git log: a column per commit, lines per row
+    repopath.ts          Absolute paths ↔ Git's repository-relative ones (Windows too)
+    changes.ts           Changed line regions against a base text, and rolling one back
     treeselection.ts     Finder-style multiple selection in the file tree
     fileicons.ts         File tree icon for each kind of file
     merge3.ts            Three-way merge: one-sided changes vs conflicts
@@ -301,12 +411,16 @@ src-tauri/src/           Backend (Rust)
   windows.rs             Windows: which are open, closed, or folder workspaces; creating them
   dock.rs                The Dock icon's menu (macOS; the only module allowed `unsafe`)
   files.rs               UTF-8 reads with a size limit and file times; atomic writes
+  recent.rs              The recently opened folders behind File → Open Recent
   workspace.rs           Folder listing for the tree and Go to File (honours .gitignore)
   search.rs              Find in Files
   launch.rs              Files handed to the app before the UI is ready
   cli.rs                 The `jot` command line (open, diff, merge)
   ipc.rs                 Socket between the command line and the running app
-  git.rs                 Reading a file's last committed version
+  git/                   The `git` command: runner (one `Git` builder for every call: time
+                         limits, per-repository cancel, user values after
+                         `--end-of-options`, no console window on Windows), status parsing, commit and rollback, branches and
+                         remotes, log and blame
   dircompare.rs          Comparing two or three folders: which files differ or are missing
   lifecycle.rs           Close and quit handshakes: windows save before they go away
   menu.rs                Native menu bar
