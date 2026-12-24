@@ -15,6 +15,7 @@ describe("the Markdown bar", () => {
     onFormat: vi.fn(),
     onStyleMenu: vi.fn(),
     onLink: vi.fn(),
+    onInsertMenu: vi.fn(),
   };
   const state = { mode: "preview", scale: 1.1, width: 60, format: null } as const;
   const $ = (selector: string): HTMLElement => {
@@ -57,7 +58,14 @@ describe("the Markdown bar", () => {
 
   it("formats from the toolbar, which live mode alone has", () => {
     expect($(".markdown-toolbar").hidden).toBe(true);
-    const format = { block: "h2", inline: ["strong"], link: false, readOnly: false } as const;
+    const format = {
+      block: "h2",
+      inline: ["strong"],
+      link: false,
+      list: false,
+      cell: false,
+      readOnly: false,
+    } as const;
     bar.render({ ...state, mode: "live", format: { ...format, inline: [...format.inline] } });
     expect($(".markdown-toolbar").hidden).toBe(false);
     expect($(".markdown-style").textContent).toContain("Heading 2");
@@ -72,8 +80,30 @@ describe("the Markdown bar", () => {
     expect(handlers.onLink).toHaveBeenCalled();
   });
 
+  it("offers list tools in a list, and no blocks in a table cell", () => {
+    const format = { block: "text" as const, inline: [], link: false, readOnly: false };
+    const indent = () => $('[data-list="indent"]') as HTMLButtonElement;
+    bar.render({ ...state, mode: "live", format: { ...format, list: false, cell: false } });
+    expect(indent().disabled).toBe(true);
+    bar.render({ ...state, mode: "live", format: { ...format, list: true, cell: false } });
+    indent().click();
+    expect(handlers.onFormat).toHaveBeenCalledWith({ kind: "list", action: "indent" });
+
+    bar.render({ ...state, mode: "live", format: { ...format, list: false, cell: true } });
+    expect(($(".markdown-style") as HTMLButtonElement).disabled).toBe(true);
+    $(".markdown-insert").click();
+    expect(handlers.onInsertMenu).toHaveBeenCalledWith(true);
+  });
+
   it("offers no formatting on a read-only tab", () => {
-    const format = { block: "text" as const, inline: [], link: false, readOnly: true };
+    const format = {
+      block: "text" as const,
+      inline: [],
+      link: false,
+      list: false,
+      cell: false,
+      readOnly: true,
+    };
     bar.render({ ...state, mode: "live", format });
     expect(($('[data-format="strong"]') as HTMLButtonElement).disabled).toBe(true);
   });

@@ -7,6 +7,7 @@ import type {
   BlockStyle,
   FormatAction,
   InlineStyle,
+  ListAction,
   MarkdownBarPort,
   MarkdownBarState,
 } from "../ports";
@@ -23,6 +24,8 @@ export interface MarkdownBarHandlers {
   /** The paragraph style button: offers the styles, `current` checked. */
   onStyleMenu(current: BlockStyle): void;
   onLink(): void;
+  /** The insert button: offers what can be put in at the cursor. */
+  onInsertMenu(inCell: boolean): void;
 }
 
 // 16×16 line icons: `</>`, a pencil and an eye.
@@ -42,6 +45,9 @@ export const BLOCK_STYLES: [BlockStyle, string][] = [
   ["h1", "Heading 1"],
   ["h2", "Heading 2"],
   ["h3", "Heading 3"],
+  ["h4", "Heading 4"],
+  ["h5", "Heading 5"],
+  ["h6", "Heading 6"],
   ["bullet", "Bulleted List"],
   ["ordered", "Numbered List"],
   ["task", "Task List"],
@@ -54,6 +60,13 @@ const INLINE: [InlineStyle, string, string][] = [
   ["strong", "B", "Bold (⌘B)"],
   ["emphasis", "I", "Italic (⌘I)"],
   ["strike", "S", "Strikethrough (⇧⌘X)"],
+];
+
+const LIST: [ListAction, string, string][] = [
+  ["outdent", "⇤", "Outdent list item (⇧Tab)"],
+  ["indent", "⇥", "Indent list item (Tab)"],
+  ["up", "↑", "Move list item up (⌥↑)"],
+  ["down", "↓", "Move list item down (⌥↓)"],
 ];
 
 const MODES: [MarkdownMode, string][] = [
@@ -71,6 +84,9 @@ export class MarkdownBar implements MarkdownBarPort {
   private readonly style: HTMLButtonElement;
   private readonly inline = new Map<InlineStyle | "link", HTMLButtonElement>();
   private block: BlockStyle = "text";
+  private inCell = false;
+  private readonly list: HTMLButtonElement[] = [];
+  private readonly insert: HTMLButtonElement;
 
   constructor(
     private readonly root: HTMLElement,
@@ -140,6 +156,17 @@ export class MarkdownBar implements MarkdownBarPort {
     link.append(icon(ICONS.link));
     this.inline.set("link", link);
     this.toolbar.append(code, link);
+    for (const [action, label, title] of LIST) {
+      const element = button(title, () => handlers.onFormat({ kind: "list", action }));
+      element.dataset.list = action;
+      element.textContent = label;
+      this.list.push(element);
+      this.toolbar.append(element);
+    }
+    this.insert = button("Insert", () => handlers.onInsertMenu(this.inCell));
+    this.insert.className = "markdown-insert";
+    this.insert.textContent = "+ Insert ▾";
+    this.toolbar.append(this.insert);
 
     root.replaceChildren(this.toolbar, this.page, group);
   }
@@ -157,7 +184,12 @@ export class MarkdownBar implements MarkdownBarPort {
       this.block = format.block;
       const name = BLOCK_STYLES.find(([style]) => style === format.block)?.[1] ?? "Text";
       this.style.textContent = `${name} ▾`;
-      this.style.disabled = format.readOnly;
+      this.inCell = format.cell;
+      this.style.disabled = format.readOnly || format.cell;
+      this.insert.disabled = format.readOnly;
+      for (const element of this.list) {
+        element.disabled = format.readOnly || format.cell || !format.list;
+      }
       for (const [style, element] of this.inline) {
         const on = style === "link" ? format.link : format.inline.includes(style);
         element.setAttribute("aria-pressed", String(on));

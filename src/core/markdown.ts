@@ -68,6 +68,11 @@ parser.renderer.rules.image = (tokens, index) => {
   return `<img data-src="${escape(src)}" alt="${escape(token.content)}"${titled}>`;
 };
 
+/** One table cell's text: inline formatting only. */
+export function renderCell(text: string): string {
+  return parser.renderInline(text);
+}
+
 export function renderMarkdown(text: string): string {
   return parser.render(text);
 }

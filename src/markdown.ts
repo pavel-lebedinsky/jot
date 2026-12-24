@@ -142,6 +142,18 @@ export class Markdown {
     this.selectionChanged();
   }
 
+  /** Asks for an image's address and description and puts it at the cursor. */
+  async insertImage(): Promise<void> {
+    const tab = this.deps.app.activeTab?.id;
+    const { picker } = this.deps;
+    const src = await picker.ask({ placeholder: "Image address or file path" });
+    if (src === null) return;
+    const alt = await picker.ask({ placeholder: "Image description", allowEmpty: true });
+    if (alt !== null && this.deps.app.activeTab?.id === tab) {
+      this.format({ kind: "image", src, alt });
+    }
+  }
+
   /** Asks for the address of the link at the cursor; empty removes it. */
   async editLink(): Promise<void> {
     const tab = this.deps.app.activeTab?.id;

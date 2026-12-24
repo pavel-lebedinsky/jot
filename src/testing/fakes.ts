@@ -244,7 +244,14 @@ export class FakeEditor implements EditorPort {
     else this.live.delete(id);
   }
   readonly formats: FormatAction[] = [];
-  formatting: FormatState = { block: "text", inline: [], link: false, readOnly: false };
+  formatting: FormatState = {
+    block: "text",
+    inline: [],
+    link: false,
+    list: false,
+    cell: false,
+    readOnly: false,
+  };
   url = "";
   format(action: FormatAction): void {
     this.formats.push(action);

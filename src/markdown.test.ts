@@ -149,6 +149,16 @@ describe("Markdown views and zoom", () => {
     expect(bar?.format).toBeNull();
   });
 
+  it("asks for an image's address and description", async () => {
+    markdown.setMode("live");
+    picker.typed = ["a.png", "a picture"];
+    await markdown.insertImage();
+    expect(editor.formats).toEqual([{ kind: "image", src: "a.png", alt: "a picture" }]);
+    picker.typed = [null];
+    await markdown.insertImage();
+    expect(editor.formats).toHaveLength(1);
+  });
+
   it("asks for a link's address, starting from the one there", async () => {
     markdown.setMode("live");
     editor.url = "http://old";

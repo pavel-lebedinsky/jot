@@ -238,18 +238,38 @@ export interface TabBarPort {
 
 export type InlineStyle = "strong" | "emphasis" | "strike" | "code";
 export type BlockStyle =
-  "text" | "h1" | "h2" | "h3" | "bullet" | "ordered" | "task" | "quote" | "code";
+  | "text"
+  | "h1"
+  | "h2"
+  | "h3"
+  | "h4"
+  | "h5"
+  | "h6"
+  | "bullet"
+  | "ordered"
+  | "task"
+  | "quote"
+  | "code";
+export type ListAction = "indent" | "outdent" | "up" | "down";
+export type InsertKind = "table" | "code" | "rule";
 
 /** A formatting action of live Markdown; an empty link address removes it. */
 export type FormatAction =
   | { kind: "inline"; style: InlineStyle }
   | { kind: "block"; style: BlockStyle }
-  | { kind: "link"; url: string };
+  | { kind: "link"; url: string }
+  | { kind: "list"; action: ListAction }
+  | { kind: "insert"; what: InsertKind }
+  | { kind: "image"; src: string; alt: string };
 
 export interface FormatState {
   block: BlockStyle;
   inline: InlineStyle[];
   link: boolean;
+  /** In a list item. */
+  list: boolean;
+  /** In a table cell, which takes inline formatting only. */
+  cell: boolean;
   readOnly: boolean;
 }
 

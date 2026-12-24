@@ -64,7 +64,17 @@ import {
 import { DEFAULT_SETTINGS, type Settings } from "../core/settings";
 import { textSize } from "../core/zoom";
 import { liveMarkdown, type LiveOptions } from "./livemarkdown";
-import { formatState, linkAt, setBlock, setLink, toggleInline } from "./markdownformat";
+import { editingView } from "./livetable";
+import {
+  editList,
+  formatState,
+  imageText,
+  insertBlock,
+  linkAt,
+  setBlock,
+  setLink,
+  toggleInline,
+} from "./markdownformat";
 import { blameMarkers } from "./blamegutter";
 import { changeBase, changeMarkers, goToChange } from "./changegutter";
 import { detectLineEnding, diffRange, normalizeNewlines, type LineEnding } from "../core/text";
@@ -234,24 +244,36 @@ export class EditorHost implements EditorPort, SettingsTarget {
   }
 
   format(action: FormatAction): void {
-    const { state } = this.view;
-    if (this.activeId === null || state.readOnly) return;
-    const spec =
-      action.kind === "inline"
-        ? toggleInline(state, action.style)
-        : action.kind === "block"
+    if (this.activeId === null || this.view.state.readOnly) return;
+    const target = editingView(this.view);
+    const inCell = target !== this.view;
+    const { state } = target;
+    let spec: TransactionSpec | null = null;
+    if (action.kind === "inline") spec = toggleInline(state, action.style);
+    else if (action.kind === "link") spec = setLink(state, action.url);
+    else if (action.kind === "image") {
+      spec = state.replaceSelection(imageText(action.alt, action.src));
+    } else if (!inCell) {
+      // A cell takes no paragraphs, lists or blocks.
+      spec =
+        action.kind === "block"
           ? setBlock(state, action.style)
-          : setLink(state, action.url);
-    if (spec) this.view.dispatch(spec, { userEvent: "input.format" });
-    this.view.focus();
+          : action.kind === "list"
+            ? editList(state, action.action)
+            : insertBlock(state, action.what);
+    }
+    if (spec) target.dispatch(spec, { userEvent: "input.format" });
+    target.focus();
   }
 
   formatState(): FormatState | null {
-    return this.activeId === null ? null : formatState(this.view.state);
+    if (this.activeId === null) return null;
+    const target = editingView(this.view);
+    return { ...formatState(target.state), cell: target !== this.view };
   }
 
   linkUrl(): string {
-    return this.activeId === null ? "" : linkAt(this.view.state).url;
+    return this.activeId === null ? "" : linkAt(editingView(this.view).state).url;
   }
 
   setLive(id: string, live: boolean): void {

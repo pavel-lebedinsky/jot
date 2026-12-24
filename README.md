@@ -38,12 +38,17 @@ keeps its own.
 | **Live**    | Formatted while you edit (WYSIWYG) | ⌥⌘V       |
 | **Preview** | The rendered page, read-only       | ⇧⌘V       |
 
-- **Live** works like a word processor: no Markdown symbols show. A toolbar sets the paragraph
-  style (headings, lists, tasks, quote, code block) and toggles **bold** (⌘B), _italic_ (⌘I),
-  strikethrough (⇧⌘X), code (⌘E) and links. Backspace at the start of a heading or list item
-  turns it back into text. Your file stays Markdown, and only what you format changes. Tables
-  and code fences still show their text while the cursor is in them. **Cmd+click** follows a
-  link.
+- **Live** works like a word processor: no Markdown symbols show. Your file stays Markdown, and
+  only what you change is rewritten. **Cmd+click** follows a link.
+  - The toolbar sets the paragraph style (headings 1–6, lists, tasks, quote, code block) and
+    toggles **bold** (⌘B), _italic_ (⌘I), strikethrough (⇧⌘X), code (⌘E) and links.
+  - In a list, **Tab** and **⇧Tab** nest and unnest the item and **⌥↑ / ⌥↓** move it.
+  - A table is edited cell by cell; **Tab** moves on and adds a row at the end. Controls above it
+    insert, delete and align rows and columns.
+  - **Insert** adds a table, image, code block or divider. Click an image to change it, or a code
+    block's language to set it. **⌘Return** starts a line after a code block.
+  - Raw HTML, link definitions and tables inside a quote or list stay as text; edit them in
+    Source.
 - **Preview** opens web links in your browser and files in tabs. Raw HTML is shown as text, not
   run. Images beside the file are shown; images on the web are not fetched.
 

@@ -5,7 +5,12 @@ import { describe, expect, it } from "vitest";
 
 import { deleteVisible, liveMarkdown, liveMarks, toggleTask } from "./livemarkdown";
 
-const options = { openLink: () => {}, loadImage: () => Promise.resolve(null) };
+const options = {
+  openLink: () => {},
+  loadImage: () => Promise.resolve(null),
+  ask: () => Promise.resolve(null),
+  onSelection: () => {},
+};
 
 /** The document with the cursor at `|`, or at the end. */
 function state(marked: string, readOnly = false): EditorState {
@@ -89,11 +94,35 @@ describe("live Markdown", () => {
     expect(liveMarks(state(doc))).toContainEqual(
       expect.objectContaining({ kind: "image", src: "a.png", alt: "pic" }),
     );
-    expect(kinds("| a |\n|---|\n| 1|cursor| |\n")).not.toContain("table");
+    // A table stays a table with the cursor in it; in a quote it stays text.
+    expect(kinds("| a |\n|---|\n| 1|cursor| |\n")).toContain("table");
+    expect(kinds("> | a |\n> |---|\n> | 1 |\n")).not.toContain("table");
   });
 
-  it("keeps numbered list markers", () => {
-    expect(kinds("1. one\n2. two\n\nend")).toEqual([]);
+  it("numbers a list as it would be rendered", () => {
+    const numbers = liveMarks(state("3. one\n3. two\n\nend")).flatMap((mark) =>
+      mark.kind === "number" ? [mark.text] : [],
+    );
+    expect(numbers).toEqual(["3.", "4."]);
+  });
+
+  it("hides code fences once closed, the cursor inside or not", () => {
+    expect(kinds("```js\nx|cursor|\n```\n").filter((kind) => kind === "fence")).toHaveLength(2);
+    expect(kinds("```js\nx")).not.toContain("fence");
+  });
+
+  it("follows link definitions and hides angle brackets and underlines", () => {
+    expect(visible("[docs][d] and <http://a.b>\n\n[d]: http://x")).toBe(
+      "docs and http://a.b\n\n[d]: http://x",
+    );
+    expect(visible("Title\n=====\n")).toBe("Title\n\n");
+  });
+
+  it("does not let one key take a table or a fence", () => {
+    const table = "| a |\n|---|\n| 1 |\n";
+    expect(erased(`${table}|cursor|x`, -1)).toBe(`${table}x`);
+    expect(erased("```\nx\n|cursor|```\n", -1)).toBeNull();
+    expect(erased("```\n|cursor|x\n```", -1)).toBe("```\nx\n```");
   });
 
   it("builds its decorations for awkward documents", () => {

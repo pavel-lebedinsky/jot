@@ -1,3 +1,4 @@
+import type { InsertKind } from "./ports";
 // Composition root: builds the real adapters and wires them into the
 // controllers.
 
@@ -72,6 +73,8 @@ async function main(): Promise<void> {
     markdown: {
       openLink: (href) => void markdown.openLink(href),
       loadImage: (src) => markdown.loadImage(src),
+      ask: (placeholder, initial) => picker.ask({ placeholder, initial, allowEmpty: true }),
+      onSelection: () => markdown.selectionChanged(),
     },
     onShowChanges: () => void compare.withLastCommit(),
     onBlameRequest: async (id: string, text: string): Promise<Blame | null> => {
@@ -132,6 +135,20 @@ async function main(): Promise<void> {
       onWidthDone: () => editor.focus(),
       onFormat: (action) => markdown.format(action),
       onLink: () => void markdown.editLink(),
+      onInsertMenu: (inCell) => {
+        const insert = (what: InsertKind) => () => markdown.format({ kind: "insert", what });
+        void tauriContextMenu.show([
+          { label: "Image…", action: () => void markdown.insertImage() },
+          // A table cell takes no blocks.
+          ...(inCell
+            ? []
+            : [
+                { label: "Table", action: insert("table") },
+                { label: "Code Block", action: insert("code") },
+                { label: "Divider", action: insert("rule") },
+              ]),
+        ]);
+      },
       onStyleMenu: (current) =>
         void tauriContextMenu.show(
           BLOCK_STYLES.map(([style, label]) => ({

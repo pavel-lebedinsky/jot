@@ -11,7 +11,8 @@ import {
   type TransactionSpec,
 } from "@codemirror/state";
 
-import type { BlockStyle, FormatState, InlineStyle } from "../ports";
+import { NEW_TABLE } from "../core/table";
+import type { BlockStyle, FormatState, InlineStyle, InsertKind, ListAction } from "../ports";
 
 type SyntaxNode = ReturnType<typeof syntaxTree>["topNode"];
 
@@ -158,8 +159,7 @@ function selectedLines(state: EditorState): Line[] {
 function styleOf(text: string): BlockStyle {
   const [, , quote = "", marker = ""] = PREFIX.exec(text) ?? [];
   if (marker.startsWith("#")) {
-    const level = marker.trim().length;
-    return level === 1 ? "h1" : level === 2 ? "h2" : "h3";
+    return `h${marker.trim().length}` as BlockStyle;
   }
   if (/\[[ xX]\]/.test(marker)) return "task";
   if (/^[-*+]/.test(marker)) return "bullet";
@@ -202,6 +202,9 @@ export function setBlock(state: EditorState, style: BlockStyle): TransactionSpec
       h1: "# ",
       h2: "## ",
       h3: "### ",
+      h4: "#### ",
+      h5: "##### ",
+      h6: "###### ",
       bullet: "- ",
       ordered: `${number}. `,
       task: "- [ ] ",
@@ -227,6 +230,114 @@ function unfence(state: EditorState, fence: SyntaxNode): TransactionSpec {
     changes.push({ from: Math.max(first.to + 1, last.from - 1), to: last.to });
   }
   return { changes };
+}
+
+// ---------------------------------------------------------------- lists --
+
+function itemAt(state: EditorState, pos: number): SyntaxNode | null {
+  const line = state.doc.lineAt(pos);
+  const start = line.from + (line.text.length - line.text.trimStart().length);
+  let node: SyntaxNode | null = tree(state).resolveInner(start, 1);
+  while (node && node.name !== "ListItem") node = node.parent;
+  return node;
+}
+
+/** The column of an item's marker, and how far its text is set in from it. */
+function shape(state: EditorState, item: SyntaxNode): { column: number; width: number } {
+  const line = state.doc.lineAt(item.from);
+  const mark = item.getChild("ListMark");
+  return {
+    column: item.from - line.from,
+    width: (mark ? mark.to - mark.from : 1) + 1,
+  };
+}
+
+function sibling(item: SyntaxNode, direction: -1 | 1): SyntaxNode | null {
+  let node = direction < 0 ? item.prevSibling : item.nextSibling;
+  while (node && node.name !== "ListItem")
+    node = direction < 0 ? node.prevSibling : node.nextSibling;
+  return node;
+}
+
+/** Nests, unnests or moves the list item at the cursor, with what is under it. */
+export function editList(state: EditorState, action: ListAction): TransactionSpec | null {
+  const { head } = state.selection.main;
+  const item = itemAt(state, head);
+  if (!item) return null;
+  const first = state.doc.lineAt(item.from);
+  const last = state.doc.lineAt(item.to);
+
+  if (action === "up" || action === "down") {
+    const other = sibling(item, action === "up" ? -1 : 1);
+    if (!other) return null;
+    const [a, b] = action === "up" ? [other, item] : [item, other];
+    const aFrom = state.doc.lineAt(a.from).from;
+    const aTo = state.doc.lineAt(a.to).to;
+    const bFrom = state.doc.lineAt(b.from).from;
+    const bTo = state.doc.lineAt(b.to).to;
+    const upper = state.doc.sliceString(aFrom, aTo);
+    const lower = state.doc.sliceString(bFrom, bTo);
+    const gap = state.doc.sliceString(aTo, bFrom);
+    const moved = action === "up" ? aFrom : aFrom + lower.length + gap.length;
+    return {
+      changes: { from: aFrom, to: bTo, insert: lower + gap + upper },
+      selection: { anchor: moved + head - first.from },
+    };
+  }
+
+  let by: number;
+  if (action === "indent") {
+    const before = sibling(item, -1);
+    if (!before) return null;
+    by = shape(state, before).width;
+  } else {
+    const parent = item.parent?.parent;
+    if (parent?.name !== "ListItem") return null;
+    by = shape(state, item).column - shape(state, parent).column;
+  }
+  const changes: ChangeSpec[] = [];
+  for (let n = first.number; n <= last.number; n++) {
+    const line = state.doc.line(n);
+    if (action === "indent") {
+      if (line.text !== "") changes.push({ from: line.from, insert: " ".repeat(by) });
+    } else {
+      const spaces = line.text.length - line.text.trimStart().length;
+      changes.push({ from: line.from, to: line.from + Math.min(by, spaces) });
+    }
+  }
+  const set = state.changes(changes);
+  return { changes: set, selection: state.selection.map(set, 1) };
+}
+
+// --------------------------------------------------------------- insert --
+
+/** A new table, code block or divider, on lines of its own. */
+export function insertBlock(state: EditorState, what: InsertKind): TransactionSpec {
+  const line = state.doc.lineAt(state.selection.main.head);
+  const empty = line.text.trim() === "";
+  const at = empty ? line.from : line.to;
+  const text = { table: NEW_TABLE, code: "```\n\n```", rule: "---" }[what];
+  const above = empty
+    ? line.number > 1 && state.doc.line(line.number - 1).text.trim() !== ""
+      ? "\n"
+      : ""
+    : "\n\n";
+  const next = line.number < state.doc.lines ? state.doc.line(line.number + 1).text : null;
+  const below = next === null || next.trim() !== "" ? "\n" : "";
+  const insert = above + text + below;
+  const start = at + above.length;
+  const cursor =
+    what === "code" ? start + 4 : Math.min(start + text.length + 1, at + insert.length);
+  return {
+    changes: { from: at, to: empty ? line.to : at, insert },
+    selection: { anchor: cursor },
+  };
+}
+
+/** `![alt](src)` over the selection, or in place of the image at `from`–`to`. */
+export function imageText(alt: string, src: string): string {
+  const address = src.trim().replace(/ /g, "%20").replace(/\(/g, "%28").replace(/\)/g, "%29");
+  return `![${alt.replace(/[[\]]/g, "")}](${address})`;
 }
 
 // ---------------------------------------------------------------- links --
@@ -280,6 +391,8 @@ export function formatState(state: EditorState): FormatState {
   const block = nodes.includes("FencedCode") ? "code" : styleOf(state.doc.lineAt(from).text);
   return {
     block,
+    list: itemAt(state, from) !== null,
+    cell: false,
     inline: INLINE_STYLES.filter((style) => nodes.includes(INLINE[style].node)),
     link: nodes.includes("Link"),
     readOnly: state.readOnly,

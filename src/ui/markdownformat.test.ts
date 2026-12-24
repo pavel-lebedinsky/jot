@@ -2,7 +2,16 @@ import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { EditorSelection, EditorState, type TransactionSpec } from "@codemirror/state";
 import { describe, expect, it } from "vitest";
 
-import { formatState, linkAt, setBlock, setLink, toggleInline } from "./markdownformat";
+import {
+  editList,
+  formatState,
+  imageText,
+  insertBlock,
+  linkAt,
+  setBlock,
+  setLink,
+  toggleInline,
+} from "./markdownformat";
 
 /** A document with its selection between `[[` and `]]`, or a cursor at `^`. */
 function state(marked: string): EditorState {
@@ -95,6 +104,41 @@ describe("paragraph styles", () => {
   });
 });
 
+describe("list items", () => {
+  const list = (action: Parameters<typeof editList>[1]) => (s: EditorState) => editList(s, action);
+  const plain = (marked: string, action: Parameters<typeof editList>[1]) =>
+    after(marked, list(action)).replace(/\^/g, "");
+
+  it("nests and unnests an item with what is under it", () => {
+    expect(plain("- a\n- b^\n  - c", "indent")).toBe("- a\n  - b\n    - c");
+    expect(plain("1. a\n2. b^", "indent")).toBe("1. a\n   2. b");
+    expect(plain("- a\n  - b^\n    - c", "outdent")).toBe("- a\n- b\n  - c");
+    expect(editList(state("- a^"), "indent")).toBeNull();
+    expect(editList(state("- a^"), "outdent")).toBeNull();
+  });
+
+  it("moves an item among its neighbours, cursor and all", () => {
+    expect(after("- a\n- b^\n  - c", list("up"))).toBe("- b^\n  - c\n- a");
+    expect(after("- a^\n- b", list("down"))).toBe("- b\n- a^");
+    expect(editList(state("- a^\n- b"), "up")).toBeNull();
+  });
+});
+
+describe("inserting", () => {
+  const insert = (what: Parameters<typeof insertBlock>[1]) => (s: EditorState) =>
+    insertBlock(s, what);
+
+  it("puts a block on lines of its own", () => {
+    expect(after("text^", insert("rule"))).toBe("text\n\n---\n^");
+    expect(after("a\n^\nb", insert("code"))).toBe("a\n\n```\n^\n```\n\nb");
+    expect(after("^", insert("table"))).toContain("| Column 1 | Column 2 |");
+  });
+
+  it("writes an image", () => {
+    expect(imageText("a [b]", "my file.png")).toBe("![a b](my%20file.png)");
+  });
+});
+
 describe("links", () => {
   it("links the selection, changes the address and removes the link", () => {
     expect(after("see [[here]]", (s) => setLink(s, "http://a.b/x y"))).toBe(
@@ -113,6 +157,8 @@ describe("what the toolbar shows", () => {
       block: "h2",
       inline: ["strong"],
       link: false,
+      list: false,
+      cell: false,
       readOnly: false,
     });
     expect(formatState(state("- [x] [l^](u)"))).toMatchObject({ block: "task", link: true });

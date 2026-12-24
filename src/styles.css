@@ -1860,6 +1860,7 @@ mark {
 
 /* Formatting, at the left of the bar. */
 .markdown-toolbar {
+  flex-wrap: wrap;
   display: flex;
   align-items: center;
   gap: 2px;
@@ -2136,8 +2137,102 @@ mark {
   font-size: 0.9em;
 }
 
-.cm-md-table-source {
-  font-family: var(--editor-font);
+/* Raw HTML, link definitions and tables inside quotes stay as text. */
+.cm-line.cm-md-raw {
+  color: var(--text-muted);
+  font-family: var(--mono-font, monospace);
+}
+
+.cm-md-number {
+  color: var(--text-muted);
+}
+
+.cm-md-fence {
+  display: flex;
+  justify-content: flex-end;
+  background: var(--chrome-bg);
+  border-radius: 6px 6px 0 0;
+}
+
+.cm-md-fence button {
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 0.75em;
+}
+
+.cm-md-fence-end {
+  height: 6px;
+  background: var(--chrome-bg);
+  border-radius: 0 0 6px 6px;
+}
+
+/* Table controls float above the table while a cell is edited. */
+.cm-md-table {
+  position: relative;
+  padding-top: 26px;
+}
+
+.cm-md-table td,
+.cm-md-table th {
+  min-width: 6em;
+  cursor: text;
+}
+
+.cm-md-table .cm-md-editing {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.cm-md-table .cm-editor {
+  background: transparent;
+  outline: none;
+}
+
+.cm-md-table .cm-editor .cm-scroller {
+  overflow: visible;
+  font: inherit;
+  padding: 0;
+}
+
+.cm-md-table .cm-editor .cm-content {
+  max-width: none;
+  margin: 0;
+  padding: 0;
+}
+
+.cm-md-table .cm-editor .cm-line {
+  padding: 0;
+}
+
+.cm-md-table-controls {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: none;
+  gap: 2px;
+  white-space: nowrap;
+}
+
+.cm-md-table:focus-within .cm-md-table-controls {
+  display: flex;
+}
+
+.cm-md-table-controls button {
+  padding: 1px 6px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--chrome-bg);
+  color: var(--text-muted);
+  font: 11px var(--ui-font);
+}
+
+.cm-md-table-controls button:hover {
+  color: var(--text);
+}
+
+#markdownbar .markdown-insert {
+  margin-left: 8px;
 }
 
 .cm-md-bullet {
