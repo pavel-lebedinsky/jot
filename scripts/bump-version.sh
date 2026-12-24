@@ -57,6 +57,8 @@ node -e '
   config.version = version;
   fs.writeFileSync(file, JSON.stringify(config, null, 2) + "\n");
 ' "$TAURI_CONF" "$NEW"
+# JSON.stringify spreads short lists over lines, which the format check rejects.
+run npx prettier --write --log-level warn "$TAURI_CONF"
 ok "src-tauri/tauri.conf.json"
 
 # Only the first `version = ` line, which belongs to [package].
