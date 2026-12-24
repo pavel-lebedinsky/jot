@@ -5,6 +5,9 @@
   --editor-font: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   --editor-font-size: 14px;
   --editor-line-height: 1.5;
+  --control-height: 28px;
+  --control-radius: 6px;
+  --toolbar-height: 36px;
   --ui-font: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
 
   --bg: #ffffff;
@@ -17,6 +20,7 @@
   --text-muted: #6b6b6b;
   --border: #d4d4d4;
   --accent: #2f6feb;
+  --on-accent: #ffffff;
   /* Branch tracks in the Git log. */
   --track-0: #3574f0;
   --track-1: #d9480f;
@@ -62,6 +66,7 @@
     --text-muted: #8b919c;
     --border: #181a1f;
     --accent: #61afef;
+    --on-accent: #16191f;
     /* Branch tracks in the Git log. */
     --track-0: #61afef;
     --track-1: #f08c5a;
@@ -107,6 +112,7 @@
   --text-muted: #8b919c;
   --border: #181a1f;
   --accent: #61afef;
+  --on-accent: #16191f;
   /* Branch tracks in the Git log. */
   --track-0: #61afef;
   --track-1: #f08c5a;
@@ -189,6 +195,88 @@ input {
   min-height: 0;
 }
 
+/* ---------------------------------------------------------- controls -- */
+
+/* Every button: plain until pointed at. `:where` keeps these weak, so a place
+   that needs its own size only says so. */
+:where(button) {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: var(--control-height);
+  height: var(--control-height);
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: var(--control-radius);
+  background: transparent;
+  color: var(--text-muted);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+:where(button:hover:not(:disabled)) {
+  background: var(--hover-bg);
+  color: var(--text);
+}
+
+button:focus-visible,
+select:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+button[hidden] {
+  display: none;
+}
+
+/* A toggle that is on. */
+button[aria-pressed="true"],
+button[aria-pressed="true"]:hover:not(:disabled) {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+/* The one main action of a view. */
+button.compare-primary,
+button.commit-button,
+button.compare-primary:hover:not(:disabled),
+button.commit-button:hover:not(:disabled) {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+button.compare-primary:hover:not(:disabled),
+button.commit-button:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+svg.icon {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* Every toolbar. */
+#markdownbar,
+.compare-toolbar {
+  min-height: var(--toolbar-height);
+  padding: 0 8px;
+  background: var(--chrome-bg);
+  border-bottom: 1px solid var(--border);
+}
+
 /* A folder window with no file open: covers the (empty) editor. */
 #empty {
   position: absolute;
@@ -211,21 +299,9 @@ input {
 }
 
 #empty button {
-  display: flex;
   justify-content: space-between;
   gap: 24px;
   min-width: 220px;
-  padding: 5px 10px;
-  border: 0;
-  border-radius: 5px;
-  background: transparent;
-  color: var(--accent);
-  font: inherit;
-  cursor: pointer;
-}
-
-#empty button:hover {
-  background: var(--hover-bg);
 }
 
 #empty kbd {
@@ -271,50 +347,8 @@ input {
 }
 
 .tab-action {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: 24px;
+  width: var(--control-height);
   padding: 0;
-  border: 0;
-  border-radius: 4px;
-  background: transparent;
-  color: var(--text-muted);
-  font-size: 16px;
-  line-height: 1;
-}
-
-.tab-action[hidden] {
-  display: none;
-}
-
-.tab-action:hover:not(:disabled) {
-  background: var(--hover-bg);
-  color: var(--text);
-}
-
-.tab-action:disabled {
-  opacity: 0.35;
-}
-
-.tab-scroll-left::before {
-  content: "‹";
-}
-
-.tab-scroll-right::before {
-  content: "›";
-}
-
-.tab-list::before {
-  content: "⌄";
-  position: relative;
-  top: -3px;
-}
-
-.tab-new::before {
-  content: "+";
-  font-size: 18px;
 }
 
 /* Tabs shrink to a readable width first, then the strip scrolls. */
@@ -355,6 +389,7 @@ input {
 /* The close button shows ×, or ● for unsaved tabs until hovered. */
 .tab-close {
   width: 16px;
+  min-width: 16px;
   height: 16px;
   padding: 0;
   border: 0;
@@ -409,14 +444,6 @@ input {
   width: 36px;
   height: 36px;
   padding: 0;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--text-muted);
-}
-
-.activity-button:hover {
-  color: var(--text);
 }
 
 .activity-button.active {
@@ -446,7 +473,7 @@ input {
   flex: none;
   align-items: center;
   justify-content: space-between;
-  padding: 6px 6px 6px 12px;
+  padding: 3px 6px 3px 12px;
   color: var(--text-muted);
   font-size: 11px;
   letter-spacing: 0.05em;
@@ -454,25 +481,8 @@ input {
 }
 
 .sidebar-collapse {
-  display: grid;
-  place-items: center;
-  width: 22px;
-  height: 22px;
+  width: var(--control-height);
   padding: 0;
-  border: 0;
-  border-radius: 4px;
-  background: transparent;
-  color: var(--text-muted);
-}
-
-.sidebar-collapse svg {
-  width: 16px;
-  height: 16px;
-}
-
-.sidebar-collapse:hover {
-  background: var(--hover-bg);
-  color: var(--text);
 }
 
 /* The drag handle: a hairline that widens to a highlight on hover. */
@@ -686,18 +696,11 @@ body.resizing #editor {
 }
 
 .search-option {
-  padding: 1px 4px;
-  border: 1px solid transparent;
-  border-radius: 3px;
-  background: transparent;
-  color: var(--text-muted);
+  min-width: 24px;
+  height: 22px;
+  padding: 0 4px;
   font-family: var(--editor-font);
   font-size: 11px;
-}
-
-.search-option.active {
-  border-color: var(--accent);
-  color: var(--text);
 }
 
 .search-summary {
@@ -889,9 +892,6 @@ mark {
   flex: none;
   align-items: center;
   gap: 8px;
-  padding: 6px 10px;
-  background: var(--chrome-bg);
-  border-bottom: 1px solid var(--border);
   user-select: none;
 }
 
@@ -912,25 +912,9 @@ mark {
 }
 
 .compare-button {
-  padding: 3px 10px;
-  border: 1px solid var(--border);
-  border-radius: 5px;
+  border-color: var(--border);
   background: var(--bg);
-  white-space: nowrap;
-}
-
-.compare-button:hover:not(:disabled) {
-  background: var(--hover-bg);
-}
-
-.compare-button:disabled {
-  opacity: 0.45;
-}
-
-.compare-button.compare-primary {
-  border-color: var(--accent);
-  background: var(--accent);
-  color: var(--bg);
+  color: var(--text);
 }
 
 .compare-toggle {
@@ -1024,19 +1008,13 @@ mark {
 }
 
 .cm-merge-action {
+  min-width: 0;
+  height: auto;
   padding: 0 4px;
-  border: 0;
-  border-radius: 3px;
-  background: transparent;
   color: var(--accent);
   font-size: 12px;
   font-weight: 700;
   line-height: inherit;
-  cursor: pointer;
-}
-
-.cm-merge-action:hover {
-  background: var(--hover-bg);
 }
 
 /* Stacked compare views: only the top one is shown. */
@@ -1186,17 +1164,7 @@ mark {
 }
 
 .cm-change-popup-header button {
-  padding: 2px 8px;
-  border: 0;
-  border-radius: 4px;
-  background: transparent;
-  color: var(--accent);
-  font: inherit;
-  cursor: pointer;
-}
-
-.cm-change-popup-header button:hover {
-  background: var(--hover-bg);
+  font-family: inherit;
 }
 
 .cm-change-popup-body {
@@ -1342,7 +1310,7 @@ mark {
   min-height: 72px;
   padding: 6px 8px;
   border: 1px solid var(--border);
-  border-radius: 5px;
+  border-radius: var(--control-radius);
   background: var(--bg);
   color: var(--text);
   font: inherit;
@@ -1382,19 +1350,8 @@ mark {
 }
 
 .commit-button {
-  padding: 4px 14px;
-  border: 0;
-  border-radius: 5px;
-  background: var(--accent);
-  color: var(--bg);
-  font: inherit;
+  padding: 0 14px;
   font-weight: 600;
-  cursor: pointer;
-}
-
-.commit-button:disabled {
-  opacity: 0.45;
-  cursor: default;
 }
 
 .commit-hint {
@@ -1464,7 +1421,7 @@ mark {
   width: 170px;
   padding: 3px 8px;
   border: 1px solid var(--border);
-  border-radius: 5px;
+  border-radius: var(--control-radius);
   background: var(--bg);
   color: var(--text);
   font: inherit;
@@ -1476,10 +1433,11 @@ mark {
 }
 
 .log-select {
+  height: var(--control-height);
   max-width: 200px;
   padding: 3px 6px;
   border: 1px solid var(--border);
-  border-radius: 5px;
+  border-radius: var(--control-radius);
   background: var(--bg);
   color: var(--text);
   font: inherit;
@@ -1806,11 +1764,10 @@ mark {
 #markdownbar {
   display: flex;
   flex: none;
+  flex-wrap: wrap;
   justify-content: flex-end;
   align-items: center;
-  gap: 14px;
-  padding: 3px 8px;
-  border-bottom: 1px solid var(--border);
+  gap: 2px 12px;
   user-select: none;
 }
 
@@ -1835,29 +1792,6 @@ mark {
   gap: 14px;
 }
 
-#markdownbar svg {
-  width: 16px;
-  height: 16px;
-  fill: none;
-  stroke: currentcolor;
-  stroke-width: 1.4;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
-#markdownbar button {
-  padding: 2px 8px;
-  border: 0;
-  border-radius: 5px;
-  background: transparent;
-  color: var(--text-muted);
-}
-
-#markdownbar button:hover {
-  background: var(--hover-bg);
-  color: var(--text);
-}
-
 /* Formatting, at the left of the bar. */
 .markdown-toolbar {
   flex-wrap: wrap;
@@ -1878,11 +1812,7 @@ mark {
 }
 
 #markdownbar .markdown-toolbar button {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 26px;
-  height: 22px;
+  min-width: var(--control-height);
 }
 
 .markdown-toolbar [data-format="strong"] {
@@ -1895,15 +1825,6 @@ mark {
 
 .markdown-toolbar [data-format="strike"] {
   text-decoration: line-through;
-}
-
-#markdownbar .markdown-toolbar button[aria-pressed="true"] {
-  background: var(--selected-bg);
-  color: var(--text);
-}
-
-#markdownbar button:disabled {
-  opacity: 0.4;
 }
 
 /* The page width: small and gray, like the controls beside it. */
@@ -1952,14 +1873,8 @@ mark {
 }
 
 #markdownbar .markdown-modes button {
-  display: flex;
-  align-items: center;
-  padding: 2px 10px;
-}
-
-#markdownbar .markdown-modes button[aria-pressed="true"] {
-  background: var(--accent);
-  color: #ffffff;
+  padding: 0 10px;
+  height: 24px;
 }
 
 #markdownbar .markdown-percent {
@@ -2155,6 +2070,7 @@ mark {
 }
 
 .cm-md-fence button {
+  height: 22px;
   border: 0;
   background: transparent;
   color: var(--text-muted);
@@ -2229,30 +2145,9 @@ mark {
 }
 
 .cm-md-table-controls button {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 30px;
-  height: 28px;
+  width: var(--control-height);
   padding: 0;
-  border: 0;
-  border-radius: 5px;
-  background: transparent;
   color: var(--text);
-}
-
-.cm-md-table-controls button:hover {
-  background: var(--hover-bg);
-}
-
-.cm-md-table-controls svg {
-  width: 20px;
-  height: 20px;
-  fill: none;
-  stroke: currentcolor;
-  stroke-width: 1.3;
-  stroke-linecap: round;
-  stroke-linejoin: round;
 }
 
 .cm-md-table-controls [data-control$="delete"]:hover {

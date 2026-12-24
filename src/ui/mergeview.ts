@@ -3,6 +3,7 @@
 // highlighted and resolved with » / « (take a side; taking the other side
 // too appends it) or ✕ (keep the result as it is), or by editing the result.
 
+import { GLYPHS } from "./icon";
 import {
   Annotation,
   Compartment,
@@ -26,7 +27,7 @@ import {
   slice,
   splitLines,
 } from "../core/merge3";
-import { button, element, type PaneEnvironment, spacer } from "./diffview";
+import { button, iconButton, element, type PaneEnvironment, spacer } from "./diffview";
 
 export interface MergeEnvironment extends PaneEnvironment {
   confirm(message: string, okLabel: string): Promise<boolean>;
@@ -177,8 +178,8 @@ export function showMerge(
     const toolbar = element("div", "compare-toolbar");
     const title = element("span", "compare-title");
     title.textContent = request.title;
-    const previous = button("↑", "Previous conflict (⇧F7)", () => go(-1));
-    const next = button("↓", "Next conflict (F7)", () => go(1));
+    const previous = iconButton(GLYPHS.up, "Previous conflict (⇧F7)", () => go(-1));
+    const next = iconButton(GLYPHS.downward, "Next conflict (F7)", () => go(1));
     const acceptLocal = button(
       "Accept Yours",
       "Resolve every remaining conflict with your version",

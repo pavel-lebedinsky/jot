@@ -11,7 +11,7 @@ import type {
   MarkdownBarPort,
   MarkdownBarState,
 } from "../ports";
-import { icon } from "./icon";
+import { GLYPHS, icon } from "./icon";
 
 export interface MarkdownBarHandlers {
   onMode(mode: MarkdownMode): void;
@@ -64,10 +64,10 @@ const INLINE: [InlineStyle, string, string][] = [
 ];
 
 const LIST: [ListAction, string, string][] = [
-  ["outdent", "⇤", "Outdent list item (⇧Tab)"],
-  ["indent", "⇥", "Indent list item (Tab)"],
-  ["up", "↑", "Move list item up (⌥↑)"],
-  ["down", "↓", "Move list item down (⌥↓)"],
+  ["outdent", GLYPHS.outdent, "Outdent list item (⇧Tab)"],
+  ["indent", GLYPHS.indent, "Indent list item (Tab)"],
+  ["up", GLYPHS.up, "Move list item up (⌥↑)"],
+  ["down", GLYPHS.downward, "Move list item down (⌥↓)"],
 ];
 
 const MODES: [MarkdownMode, string][] = [
@@ -124,9 +124,9 @@ export class MarkdownBar implements MarkdownBarPort {
     this.percent = button("Actual size (⌘0)", () => handlers.onZoomReset());
     this.percent.className = "markdown-percent";
     const out = button("Zoom out (⌘−)", () => handlers.onZoom(-1));
-    out.textContent = "−";
+    out.append(icon(GLYPHS.minus));
     const into = button("Zoom in (⌘=)", () => handlers.onZoom(1));
-    into.textContent = "+";
+    into.append(icon(GLYPHS.plus));
     zoom.append(out, this.percent, into);
 
     // What only the formatted views have.
@@ -160,7 +160,7 @@ export class MarkdownBar implements MarkdownBarPort {
     for (const [action, label, title] of LIST) {
       const element = button(title, () => handlers.onFormat({ kind: "list", action }));
       element.dataset.list = action;
-      element.textContent = label;
+      element.append(icon(label));
       this.list.push(element);
       this.toolbar.append(element);
     }

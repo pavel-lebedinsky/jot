@@ -2,6 +2,7 @@
 // end are ‹ and › (shown only while the tabs overflow), a list of every
 // open tab, and + for a new tab.
 
+import { GLYPHS, icon } from "./icon";
 import type { ContextMenuPort, TabBarPort, TabView } from "../ports";
 
 export interface TabBarHandlers {
@@ -32,10 +33,12 @@ export class TabBar implements TabBarPort {
 
     const actions = document.createElement("div");
     actions.className = "tab-actions";
-    this.left = button("tab-scroll-left", "Scroll tabs left", () => this.scrollBy(-1));
-    this.right = button("tab-scroll-right", "Scroll tabs right", () => this.scrollBy(1));
-    this.list = button("tab-list", "Show all tabs", () => void this.showList());
-    const add = button("tab-new", "New tab", () => handlers.onNew());
+    this.left = button("tab-scroll-left", "Scroll tabs left", GLYPHS.left, () => this.scrollBy(-1));
+    this.right = button("tab-scroll-right", "Scroll tabs right", GLYPHS.right, () =>
+      this.scrollBy(1),
+    );
+    this.list = button("tab-list", "Show all tabs", GLYPHS.down, () => void this.showList());
+    const add = button("tab-new", "New tab", GLYPHS.plus, () => handlers.onNew());
     actions.append(this.left, this.right, this.list, add);
     root.replaceChildren(this.strip, actions);
 
@@ -140,12 +143,18 @@ export class TabBar implements TabBarPort {
   }
 }
 
-function button(className: string, label: string, action: () => void): HTMLButtonElement {
+function button(
+  className: string,
+  label: string,
+  glyph: string,
+  action: () => void,
+): HTMLButtonElement {
   const element = document.createElement("button");
   element.className = `tab-action ${className}`;
   element.title = label;
   element.tabIndex = -1;
   element.setAttribute("aria-label", label);
   element.addEventListener("click", action);
+  element.append(icon(glyph));
   return element;
 }

@@ -3,6 +3,7 @@
 // both panes. Scrolling one pane keeps the others on matching lines; F7 /
 // Shift+F7 step through the differences.
 
+import { GLYPHS } from "./icon";
 import {
   EditorSelection,
   type EditorState,
@@ -15,7 +16,7 @@ import { Decoration, type DecorationSet, EditorView } from "@codemirror/view";
 
 import type { Diff3Request, Diff3Result } from "../compare";
 import { type LineMatch, lineChanges, mapLine, matchLines } from "../core/linediff";
-import { button, element, type PaneEnvironment, spacer } from "./diffview";
+import { button, iconButton, element, type PaneEnvironment, spacer } from "./diffview";
 
 const setHighlights = StateEffect.define<DecorationSet>();
 
@@ -40,8 +41,8 @@ export function showDiff3(
     const toolbar = element("div", "compare-toolbar");
     const title = element("span", "compare-title");
     title.textContent = request.title;
-    const previous = button("↑", "Previous difference (⇧F7)", () => go(-1));
-    const next = button("↓", "Next difference (F7)", () => go(1));
+    const previous = iconButton(GLYPHS.up, "Previous difference (⇧F7)", () => go(-1));
+    const next = iconButton(GLYPHS.downward, "Next difference (F7)", () => go(1));
     const close = button("Close", "Close (Esc)", () => finish());
     close.classList.add("compare-primary");
     toolbar.append(title, status, previous, next, spacer(), close);

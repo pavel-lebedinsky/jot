@@ -2,6 +2,7 @@
 // arrows to copy a change into the editable side, unchanged regions folded
 // away, and F7 / Shift+F7 to step through differences.
 
+import { GLYPHS, icon } from "./icon";
 import { Change, MergeView } from "@codemirror/merge";
 import { Compartment, EditorSelection, type Extension } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
@@ -29,8 +30,8 @@ export function showDiff(
     const toolbar = element("div", "compare-toolbar");
     const title = element("span", "compare-title");
     title.textContent = request.title;
-    const previous = button("↑", "Previous difference (⇧F7)", () => go(-1));
-    const next = button("↓", "Next difference (F7)", () => go(1));
+    const previous = iconButton(GLYPHS.up, "Previous difference (⇧F7)", () => go(-1));
+    const next = iconButton(GLYPHS.downward, "Next difference (F7)", () => go(1));
     const whitespace = toggle("Ignore whitespace", ignoreWhitespace, (on) => {
       ignoreWhitespace = on;
       reconfigure();
@@ -181,6 +182,15 @@ export function button(text: string, title: string, onClick: () => void): HTMLBu
   created.textContent = text;
   created.title = title;
   created.addEventListener("click", onClick);
+  return created;
+}
+
+/** A button showing only a drawing; `title` names it. */
+export function iconButton(path: string, title: string, onClick: () => void): HTMLButtonElement {
+  const created = button("", title, onClick);
+  created.classList.add("icon-only");
+  created.setAttribute("aria-label", title);
+  created.append(icon(path));
   return created;
 }
 
