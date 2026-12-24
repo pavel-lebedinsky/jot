@@ -176,6 +176,8 @@ export interface StatusInfo {
   indent: string;
   /** What the file is read and written as. */
   encoding?: string;
+  /** The tab has a file, which can be read as text or as bytes. */
+  switchable?: boolean;
   /** Set for a file edited as bytes. */
   hex?: { offset: number; length: number; insert: boolean };
 }

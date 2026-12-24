@@ -6,7 +6,7 @@ import type { Dialogs } from "./ports";
 import type { PickerPort } from "./workspace";
 
 export interface FormatsDeps {
-  app: Pick<App, "activeFormat" | "reopen" | "saveWithEncoding">;
+  app: Pick<App, "activeFormat" | "reopen" | "reopenAsText" | "saveWithEncoding">;
   picker: Pick<PickerPort, "pick">;
   dialogs: Pick<Dialogs, "showError">;
 }
@@ -52,6 +52,14 @@ export class Formats {
   /** Between the hex editor and text. */
   async toggleHex(): Promise<void> {
     const format = this.deps.app.activeFormat;
-    if (format) await this.deps.app.reopen(format.encoding === BINARY ? undefined : BINARY);
+    if (format) await this.show(format.encoding === BINARY ? "text" : "hex");
+  }
+
+  /** Shows the file as text or as bytes; nothing if it already is. */
+  async show(view: "text" | "hex"): Promise<void> {
+    const format = this.deps.app.activeFormat;
+    if (!format || (format.encoding === BINARY) === (view === "hex")) return;
+    if (view === "hex") await this.deps.app.reopen(BINARY);
+    else await this.deps.app.reopenAsText();
   }
 }

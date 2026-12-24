@@ -587,6 +587,14 @@ describe("files that are not plain UTF-8", () => {
     expect(app.activeFormat?.encoding).toBe("UTF-8");
   });
 
+  it("can be read as text even when they are bytes", async () => {
+    backend.files.set("/d", file("binary", "\0\x01"));
+    await app.openPath("/d");
+    await app.reopenAsText();
+    expect(editor.binary.has(app.activeTab?.id ?? "")).toBe(false);
+    expect(app.activeFormat?.encoding).toBe("UTF-8");
+  });
+
   it("keep their encoding if saving in another fails", async () => {
     backend.files.set("/c", file("UTF-8"));
     await app.openPath("/c");

@@ -159,11 +159,12 @@ export class FakeBackend implements Backend {
     return Promise.resolve();
   }
 
-  readFile(path: string): Promise<FileContents> {
+  readFile(path: string, encoding?: string): Promise<FileContents> {
     const file = this.files.get(path);
     return file === undefined
       ? Promise.reject(Object.assign(new Error(`${path}: not found`), { kind: "notFound" }))
-      : Promise.resolve({ ...file });
+      : // Asked for as text in some encoding, it is that.
+        Promise.resolve({ ...file, ...(encoding && encoding !== "binary" && { encoding }) });
   }
 
   writeFile(path: string, contents: string): Promise<{ modified: number | null }> {

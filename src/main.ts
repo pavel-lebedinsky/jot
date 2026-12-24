@@ -87,6 +87,7 @@ async function main(): Promise<void> {
   const statusBar = new StatusBar(element("status"), {
     onBranchClick: () => void branches.showPopup(),
     onProgressClick: () => void remote.cancel(),
+    onViewClick: (view) => void formats.show(view),
     onEncodingClick: () =>
       void tauriContextMenu.show([
         { label: "Reopen with Encoding…", action: () => void formats.reopen() },

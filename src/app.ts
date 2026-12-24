@@ -341,6 +341,41 @@ export class App {
     this.persister.stateChanged();
   }
 
+  /**
+   * Reads the active tab's file as text even if it does not look like it:
+   * every byte then stands for some character.
+   */
+  async reopenAsText(): Promise<void> {
+    const path = this.tabs.active?.path;
+    if (path === null || path === undefined) return;
+    const { backend } = this.deps;
+    let encoding: string;
+    try {
+      const found = (await backend.readFile(path)).encoding ?? UTF_8;
+      if (found !== BINARY) encoding = found;
+      else {
+        encoding = await backend.readFile(path, UTF_8).then(
+          () => UTF_8,
+          // Has a character for every byte.
+          () => "windows-1252",
+        );
+      }
+    } catch (error) {
+      this.reportError(error);
+      return;
+    }
+    if (this.tabs.active?.path !== path) return;
+    await this.reopen(encoding);
+    const { content } = await backend.readFile(path, encoding);
+    // The text editor gives a file one kind of line ending when it saves.
+    const endings = new Set(content.match(/\r\n|\r|\n/g));
+    if (content.includes("\0") || endings.size > 1) {
+      void this.deps.dialogs.showInfo(
+        "This file is not plain text. Saving it from the text editor can change bytes that look like line breaks; edit bytes in the hex editor.",
+      );
+    }
+  }
+
   /** Saves the active tab in `format`, which it keeps from then on. */
   async saveWithEncoding(format: TextFormat): Promise<void> {
     const tab = this.tabs.active;
@@ -662,8 +697,10 @@ export class App {
     const id = this.tabs.activeId;
     const status = id === null ? null : this.deps.editor.getStatus(id);
     const format = this.activeFormat;
+    const tab = this.tabs.active;
+    const switchable = tab !== undefined && tab.path !== null && !tab.version;
     this.deps.statusBar.render(
-      status && format ? { ...status, encoding: formatLabel(format) } : status,
+      status && format ? { ...status, encoding: formatLabel(format), switchable } : status,
     );
   }
 

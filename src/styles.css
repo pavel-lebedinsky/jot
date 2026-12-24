@@ -191,16 +191,29 @@ input {
 }
 
 #editor {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+#editor > .cm-editor {
   flex: 1;
   min-height: 0;
+}
+
+/* The hex editor takes the text editor's place. CodeMirror styles its own
+   element `display: flex !important`. */
+#editor.hex-shown > .cm-editor {
+  display: none !important;
 }
 
 /* -------------------------------------------------------- hex editor -- */
 
 .hex-view {
   display: flex;
+  flex: 1;
   flex-direction: column;
-  height: 100%;
   min-height: 0;
   background: var(--bg);
   color: var(--text);
@@ -294,6 +307,26 @@ input {
 /* Half typed: the next digit completes the byte. */
 .hex-low {
   text-decoration: underline;
+}
+
+/* Text or hex, in the status bar. */
+.status-views {
+  display: inline-flex;
+  gap: 1px;
+  margin-right: 12px;
+  vertical-align: middle;
+}
+
+.status-views[hidden] {
+  display: none;
+}
+
+#status .status-views button {
+  height: 16px;
+  min-width: 0;
+  padding: 0 8px;
+  border-radius: 3px;
+  font-size: 11px;
 }
 
 .status-encoding:hover {

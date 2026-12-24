@@ -190,11 +190,13 @@ export class EditorHost implements EditorPort, SettingsTarget {
   private zoomSteps = 0;
   private blameOn = false;
   private readonly hex: HexView;
+  private readonly root: HTMLElement;
 
   constructor(
     root: HTMLElement,
     private readonly callbacks: EditorCallbacks,
   ) {
+    this.root = root;
     this.view = new EditorView({ parent: root });
     this.hex = new HexView(root, () => {
       if (this.activeId !== null) this.callbacks.onViewChanged(this.activeId);
@@ -424,7 +426,7 @@ export class EditorHost implements EditorPort, SettingsTarget {
     const doc = this.doc(id);
     this.stashActive();
     this.activeId = id;
-    this.view.dom.style.display = doc.binary ? "none" : "";
+    this.root.classList.toggle("hex-shown", doc.binary);
     if (doc.binary) {
       this.view.setState(EditorState.create({ doc: "" }));
       this.hex.show(this.hexTarget(id), doc.scrollAnchor ?? 0);
@@ -443,7 +445,10 @@ export class EditorHost implements EditorPort, SettingsTarget {
   }
 
   close(id: string): void {
-    if (this.activeBinary === id) this.hex.hide();
+    if (this.activeBinary === id) {
+      this.hex.hide();
+      this.root.classList.remove("hex-shown");
+    }
     this.docs.delete(id);
     if (this.activeId === id) this.activeId = null;
   }
@@ -513,7 +518,7 @@ export class EditorHost implements EditorPort, SettingsTarget {
     this.stashActive();
     this.activeId = null;
     this.hex.hide();
-    this.view.dom.style.display = "";
+    this.root.classList.remove("hex-shown");
     this.view.setState(EditorState.create({ doc: "" }));
   }
 

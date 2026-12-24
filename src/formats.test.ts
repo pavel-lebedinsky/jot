@@ -11,6 +11,7 @@ describe("choosing a file's format", () => {
       return format;
     },
     reopen: vi.fn(() => Promise.resolve()),
+    reopenAsText: vi.fn(() => Promise.resolve()),
     saveWithEncoding: vi.fn(() => Promise.resolve()),
   };
   const picker = new FakePicker();
@@ -34,6 +35,8 @@ describe("choosing a file's format", () => {
     expect(app.reopen).toHaveBeenLastCalledWith(BINARY);
     format = { encoding: BINARY, bom: false };
     await formats.toggleHex();
-    expect(app.reopen).toHaveBeenLastCalledWith(undefined);
+    expect(app.reopenAsText).toHaveBeenCalledTimes(1);
+    await formats.show("hex");
+    expect(app.reopen).toHaveBeenCalledTimes(1);
   });
 });
