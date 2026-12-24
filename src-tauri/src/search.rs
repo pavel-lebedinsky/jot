@@ -126,9 +126,6 @@ fn read_searchable(path: &Path, max_bytes: u64) -> Option<String> {
         return None;
     }
     let bytes = fs::read(path).ok()?;
-    if bytes.iter().take(8192).any(|&byte| byte == 0) {
-        return None;
-    }
     let decoded = crate::encoding::detect(&bytes);
     (decoded.encoding != crate::encoding::BINARY).then_some(decoded.content)
 }
@@ -309,6 +306,28 @@ mod tests {
         assert_eq!(
             summary(&search(dir.path(), &regex, Limits::default()).unwrap()),
             vec![("a.txt".into(), 2, 0)]
+        );
+    }
+
+    #[test]
+    fn finds_text_full_of_zero_bytes_but_not_binary_files() {
+        let text = "one\nneedle here";
+        let wide = |name, bom| crate::encoding::encode(text, name, bom).unwrap();
+        let dir = folder(&[
+            ("utf16le.txt", &wide("UTF-16LE", true)),
+            ("utf16be.txt", &wide("UTF-16BE", true)),
+            ("utf32.txt", &wide("UTF-32LE", true)),
+            ("data.bin", b"needle\0\x01\x02\0\0needle\x03\0"),
+        ]);
+        let mut found = summary(&search(dir.path(), &query("needle"), Limits::default()).unwrap());
+        found.sort();
+        assert_eq!(
+            found,
+            vec![
+                ("utf16be.txt".into(), 2, 0),
+                ("utf16le.txt".into(), 2, 0),
+                ("utf32.txt".into(), 2, 0),
+            ]
         );
     }
 
