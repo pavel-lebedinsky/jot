@@ -22,7 +22,16 @@ import type {
   ViewState,
 } from "../core/types";
 import { DEFAULT_WORKSPACE } from "../core/types";
-import type { Backend, Dialogs, EditorPort, Location, StatusInfo, TextRange } from "../ports";
+import type {
+  Backend,
+  Dialogs,
+  EditorPort,
+  Location,
+  StatusInfo,
+  TextRange,
+  FormatAction,
+  FormatState,
+} from "../ports";
 import type { PickerPort, PickItem, SidebarPort } from "../workspace";
 
 /** A disk with modification times, plus the session store. */
@@ -233,6 +242,18 @@ export class FakeEditor implements EditorPort {
   setLive(id: string, live: boolean): void {
     if (live) this.live.add(id);
     else this.live.delete(id);
+  }
+  readonly formats: FormatAction[] = [];
+  formatting: FormatState = { block: "text", inline: [], link: false, readOnly: false };
+  url = "";
+  format(action: FormatAction): void {
+    this.formats.push(action);
+  }
+  formatState(): FormatState | null {
+    return this.shown === null ? null : this.formatting;
+  }
+  linkUrl(): string {
+    return this.url;
   }
   zoom = 0;
   setZoom(steps: number): void {

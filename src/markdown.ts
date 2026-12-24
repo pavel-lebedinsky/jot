@@ -16,14 +16,20 @@ import type {
   Backend,
   Dialogs,
   EditorPort,
+  FormatAction,
   MarkdownBarPort,
   MarkdownBarState,
   PreviewPort,
 } from "./ports";
+import type { PickerPort } from "./workspace";
 
 export interface MarkdownDeps {
   app: Pick<App, "activeTab" | "setMarkdownMode" | "openPath" | "workspace" | "updateWorkspace">;
-  editor: Pick<EditorPort, "getText" | "setLive" | "setZoom" | "focus">;
+  editor: Pick<
+    EditorPort,
+    "getText" | "setLive" | "setZoom" | "focus" | "format" | "formatState" | "linkUrl"
+  >;
+  picker: Pick<PickerPort, "ask">;
   preview: PreviewPort;
   bar: MarkdownBarPort;
   backend: Pick<Backend, "openUrl" | "readImage">;
@@ -120,7 +126,32 @@ export class Markdown {
   }
 
   private barState(): MarkdownBarState {
-    return { mode: this.mode, scale: this.scale(), width: this.width() };
+    const format = this.mode === "live" ? this.deps.editor.formatState() : null;
+    return { mode: this.mode, scale: this.scale(), width: this.width(), format };
+  }
+
+  // ---------------------------------------------------------- formatting --
+
+  /** Keeps the toolbar in step with the cursor. */
+  selectionChanged(): void {
+    if (this.mode === "live") this.deps.bar.render(this.barState());
+  }
+
+  format(action: FormatAction): void {
+    this.deps.editor.format(action);
+    this.selectionChanged();
+  }
+
+  /** Asks for the address of the link at the cursor; empty removes it. */
+  async editLink(): Promise<void> {
+    const tab = this.deps.app.activeTab?.id;
+    const url = await this.deps.picker.ask({
+      placeholder: "Link address (empty removes the link)",
+      initial: this.deps.editor.linkUrl(),
+      allowEmpty: true,
+    });
+    // Not into another tab, should it have changed while we asked.
+    if (url !== null && this.deps.app.activeTab?.id === tab) this.format({ kind: "link", url });
   }
 
   private scale(): number {

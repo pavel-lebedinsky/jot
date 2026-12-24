@@ -188,6 +188,12 @@ export interface EditorPort {
   replaceText(id: string, content: string): void;
   /** Draws a tab's Markdown formatted while it is edited, or as plain text. */
   setLive(id: string, live: boolean): void;
+  /** Formats the selection of the active tab's Markdown. */
+  format(action: FormatAction): void;
+  /** The formatting at the cursor; `null` with no tab. */
+  formatState(): FormatState | null;
+  /** The address of the link at the cursor, empty if there is none. */
+  linkUrl(): string;
   /** Zooms this window's text, in font-size steps from the settings. */
   setZoom(steps: number): void;
   /** Changes a tab's text as if the user had typed it (marks it unsaved). */
@@ -230,6 +236,23 @@ export interface TabBarPort {
   render(tabs: TabView[], activeId: string | null): void;
 }
 
+export type InlineStyle = "strong" | "emphasis" | "strike" | "code";
+export type BlockStyle =
+  "text" | "h1" | "h2" | "h3" | "bullet" | "ordered" | "task" | "quote" | "code";
+
+/** A formatting action of live Markdown; an empty link address removes it. */
+export type FormatAction =
+  | { kind: "inline"; style: InlineStyle }
+  | { kind: "block"; style: BlockStyle }
+  | { kind: "link"; url: string };
+
+export interface FormatState {
+  block: BlockStyle;
+  inline: InlineStyle[];
+  link: boolean;
+  readOnly: boolean;
+}
+
 export interface PreviewPort {
   /** Shows the rendered Markdown of tab `id` over the editor. */
   show(id: string, html: string): void;
@@ -244,6 +267,8 @@ export interface MarkdownBarState {
   scale: number;
   /** The width of the formatted page; see `PAGE_WIDTH`. */
   width: number;
+  /** The formatting at the cursor, in live mode. */
+  format: FormatState | null;
 }
 
 export interface MarkdownBarPort {

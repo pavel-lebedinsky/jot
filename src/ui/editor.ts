@@ -64,12 +64,20 @@ import {
 import { DEFAULT_SETTINGS, type Settings } from "../core/settings";
 import { textSize } from "../core/zoom";
 import { liveMarkdown, type LiveOptions } from "./livemarkdown";
+import { formatState, linkAt, setBlock, setLink, toggleInline } from "./markdownformat";
 import { blameMarkers } from "./blamegutter";
 import { changeBase, changeMarkers, goToChange } from "./changegutter";
 import { detectLineEnding, diffRange, normalizeNewlines, type LineEnding } from "../core/text";
 import { WheelZoom } from "../core/wheel-zoom";
 import type { Blame, ViewState } from "../core/types";
-import type { EditorPort, Location, StatusInfo, TextRange } from "../ports";
+import type {
+  EditorPort,
+  FormatAction,
+  FormatState,
+  Location,
+  StatusInfo,
+  TextRange,
+} from "../ports";
 import type { SettingsTarget } from "../preferences";
 
 export interface EditorCallbacks {
@@ -223,6 +231,27 @@ export class EditorHost implements EditorPort, SettingsTarget {
     const size = textSize(this.settings.fontSize, steps);
     document.documentElement.style.setProperty("--editor-font-size", `${size}px`);
     this.view.requestMeasure();
+  }
+
+  format(action: FormatAction): void {
+    const { state } = this.view;
+    if (this.activeId === null || state.readOnly) return;
+    const spec =
+      action.kind === "inline"
+        ? toggleInline(state, action.style)
+        : action.kind === "block"
+          ? setBlock(state, action.style)
+          : setLink(state, action.url);
+    if (spec) this.view.dispatch(spec, { userEvent: "input.format" });
+    this.view.focus();
+  }
+
+  formatState(): FormatState | null {
+    return this.activeId === null ? null : formatState(this.view.state);
+  }
+
+  linkUrl(): string {
+    return this.activeId === null ? "" : linkAt(this.view.state).url;
   }
 
   setLive(id: string, live: boolean): void {

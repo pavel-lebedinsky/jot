@@ -42,6 +42,8 @@ export class Picker implements PickerPort {
     placeholder: string;
     initial?: string;
     secret?: boolean;
+    /** Enter on an empty box answers "" instead of cancelling. */
+    allowEmpty?: boolean;
   }): Promise<string | null> {
     this.cancel?.();
     return new Promise<string | null>((resolve) => {
@@ -58,8 +60,10 @@ export class Picker implements PickerPort {
         this.onClosed();
       };
       const onKey = (event: KeyboardEvent) => {
-        if (event.key === "Enter") finish(input.value.trim() === "" ? null : input.value.trim());
-        else if (event.key === "Escape") finish(null);
+        if (event.key === "Enter") {
+          const value = input.value.trim();
+          finish(value === "" && !options.allowEmpty ? null : value);
+        } else if (event.key === "Escape") finish(null);
         else return;
         event.preventDefault();
       };

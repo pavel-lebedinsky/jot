@@ -12,8 +12,11 @@ describe("the Markdown bar", () => {
     onZoomReset: vi.fn(),
     onWidth: vi.fn(),
     onWidthDone: vi.fn(),
+    onFormat: vi.fn(),
+    onStyleMenu: vi.fn(),
+    onLink: vi.fn(),
   };
-  const state = { mode: "preview", scale: 1.1, width: 60 } as const;
+  const state = { mode: "preview", scale: 1.1, width: 60, format: null } as const;
   const $ = (selector: string): HTMLElement => {
     const found = root.querySelector<HTMLElement>(selector);
     if (!found) throw new Error(`no ${selector}`);
@@ -50,6 +53,29 @@ describe("the Markdown bar", () => {
     expect(handlers.onWidthDone).toHaveBeenCalled();
     slider().dispatchEvent(new MouseEvent("dblclick"));
     expect(handlers.onWidth).toHaveBeenLastCalledWith(null);
+  });
+
+  it("formats from the toolbar, which live mode alone has", () => {
+    expect($(".markdown-toolbar").hidden).toBe(true);
+    const format = { block: "h2", inline: ["strong"], link: false, readOnly: false } as const;
+    bar.render({ ...state, mode: "live", format: { ...format, inline: [...format.inline] } });
+    expect($(".markdown-toolbar").hidden).toBe(false);
+    expect($(".markdown-style").textContent).toContain("Heading 2");
+    expect($('[data-format="strong"]').getAttribute("aria-pressed")).toBe("true");
+    expect($('[data-format="emphasis"]').getAttribute("aria-pressed")).toBe("false");
+
+    $('[data-format="emphasis"]').click();
+    expect(handlers.onFormat).toHaveBeenCalledWith({ kind: "inline", style: "emphasis" });
+    $(".markdown-style").click();
+    expect(handlers.onStyleMenu).toHaveBeenCalledWith("h2");
+    $('[data-format="link"]').click();
+    expect(handlers.onLink).toHaveBeenCalled();
+  });
+
+  it("offers no formatting on a read-only tab", () => {
+    const format = { block: "text" as const, inline: [], link: false, readOnly: true };
+    bar.render({ ...state, mode: "live", format });
+    expect(($('[data-format="strong"]') as HTMLButtonElement).disabled).toBe(true);
   });
 
   it("has no width or zoom in the source view, and is gone without Markdown", () => {

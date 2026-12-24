@@ -3,13 +3,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "./app";
 import { Markdown } from "./markdown";
 import type { MarkdownBarState } from "./ports";
-import { FakeBackend, FakeEditor, fakeDialogs } from "./testing/fakes";
+import { FakeBackend, FakeEditor, fakeDialogs, FakePicker } from "./testing/fakes";
 
 describe("Markdown views and zoom", () => {
   let backend: FakeBackend;
   let editor: FakeEditor;
   let app: App;
   let markdown: Markdown;
+  let picker: FakePicker;
   let bar: MarkdownBarState | null;
   let shown: { id: string; html: string } | null;
   let scale: number;
@@ -38,9 +39,11 @@ describe("Markdown views and zoom", () => {
       { persistDelayMs: 0, newId: () => `t${++next}` },
     );
     editor.onChange = (id) => app.onTextChanged(id);
+    picker = new FakePicker();
     markdown = new Markdown({
       app,
       editor,
+      picker,
       backend,
       dialogs,
       preview: {
@@ -66,7 +69,7 @@ describe("Markdown views and zoom", () => {
   const activeId = () => app.activeTab?.id ?? "";
 
   it("offers the bar for Markdown files only", async () => {
-    expect(bar).toEqual({ mode: "source", scale: 1, width: 46 });
+    expect(bar).toEqual({ mode: "source", scale: 1, width: 46, format: null });
     await app.openPath("/p/b.txt");
     expect(bar).toBeNull();
   });
@@ -105,7 +108,7 @@ describe("Markdown views and zoom", () => {
     markdown.zoomBy(1);
     expect(app.workspace).toMatchObject({ zoom: 2, markdownZoom: 1 });
     expect(scale).toBe(1.1);
-    expect(bar).toEqual({ mode: "preview", scale: 1.1, width: 46 });
+    expect(bar).toEqual({ mode: "preview", scale: 1.1, width: 46, format: null });
 
     markdown.zoomReset();
     expect(app.workspace).toMatchObject({ zoom: 2, markdownZoom: 0 });
@@ -134,6 +137,26 @@ describe("Markdown views and zoom", () => {
     markdown.setWidth(null);
     expect(width).toBe("46em");
     expect(app.workspace.markdownWidth).toBeNull();
+  });
+
+  it("shows the formatting at the cursor in live mode only", () => {
+    markdown.setMode("live");
+    expect(bar?.format?.block).toBe("text");
+    editor.formatting = { ...editor.formatting, block: "h2" };
+    markdown.selectionChanged();
+    expect(bar?.format?.block).toBe("h2");
+    markdown.setMode("preview");
+    expect(bar?.format).toBeNull();
+  });
+
+  it("asks for a link's address, starting from the one there", async () => {
+    markdown.setMode("live");
+    editor.url = "http://old";
+    picker.typed = ["http://new"];
+    await markdown.editLink();
+    expect(editor.formats).toEqual([{ kind: "link", url: "http://new" }]);
+    await markdown.editLink();
+    expect(editor.formats).toHaveLength(1);
   });
 
   it("follows links: web outside, anchors in place, files in tabs", async () => {

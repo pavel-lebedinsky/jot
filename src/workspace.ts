@@ -33,6 +33,7 @@ export interface PickerPort {
     initial?: string;
     /** Hides what is typed. */
     secret?: boolean;
+    allowEmpty?: boolean;
   }): Promise<string | null>;
 }
 

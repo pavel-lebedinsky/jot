@@ -3,7 +3,13 @@
 
 import type { MarkdownMode } from "../core/markdown";
 import { PAGE_WIDTH } from "../core/zoom";
-import type { MarkdownBarPort, MarkdownBarState } from "../ports";
+import type {
+  BlockStyle,
+  FormatAction,
+  InlineStyle,
+  MarkdownBarPort,
+  MarkdownBarState,
+} from "../ports";
 
 export interface MarkdownBarHandlers {
   onMode(mode: MarkdownMode): void;
@@ -13,10 +19,16 @@ export interface MarkdownBarHandlers {
   onWidth(width: number | null): void;
   /** The slider was let go of. */
   onWidthDone(): void;
+  onFormat(action: FormatAction): void;
+  /** The paragraph style button: offers the styles, `current` checked. */
+  onStyleMenu(current: BlockStyle): void;
+  onLink(): void;
 }
 
 // 16×16 line icons: `</>`, a pencil and an eye.
 const ICONS = {
+  code: "M5.5 4 1.8 8l3.7 4M10.5 4l3.7 4-3.7 4",
+  link: "M6.5 9.5l3-3M7.5 4.5l1-1a2.8 2.8 0 0 1 4 4l-1 1M8.5 11.5l-1 1a2.8 2.8 0 0 1-4-4l1-1",
   source: "M5.5 4 1.8 8l3.7 4M10.5 4l3.7 4-3.7 4",
   live: "M2.5 13.5l.8-3.2 7.6-7.6a1.4 1.4 0 0 1 2 0l.4.4a1.4 1.4 0 0 1 0 2l-7.6 7.6zM9.8 3.8l2.4 2.4",
   preview:
@@ -24,6 +36,25 @@ const ICONS = {
   // A page with arrows to its sides.
   width: "M1.5 3v10M14.5 3v10M4 8h8M6 6 4 8l2 2M10 6l2 2-2 2",
 };
+
+export const BLOCK_STYLES: [BlockStyle, string][] = [
+  ["text", "Text"],
+  ["h1", "Heading 1"],
+  ["h2", "Heading 2"],
+  ["h3", "Heading 3"],
+  ["bullet", "Bulleted List"],
+  ["ordered", "Numbered List"],
+  ["task", "Task List"],
+  ["quote", "Quote"],
+  ["code", "Code Block"],
+];
+
+/** Inline styles: what the button shows and its tooltip. */
+const INLINE: [InlineStyle, string, string][] = [
+  ["strong", "B", "Bold (⌘B)"],
+  ["emphasis", "I", "Italic (⌘I)"],
+  ["strike", "S", "Strikethrough (⇧⌘X)"],
+];
 
 const MODES: [MarkdownMode, string][] = [
   ["source", "Source: the Markdown text"],
@@ -36,6 +67,10 @@ export class MarkdownBar implements MarkdownBarPort {
   private readonly page: HTMLElement;
   private readonly slider: HTMLInputElement;
   private readonly percent: HTMLButtonElement;
+  private readonly toolbar: HTMLElement;
+  private readonly style: HTMLButtonElement;
+  private readonly inline = new Map<InlineStyle | "link", HTMLButtonElement>();
+  private block: BlockStyle = "text";
 
   constructor(
     private readonly root: HTMLElement,
@@ -81,7 +116,32 @@ export class MarkdownBar implements MarkdownBarPort {
     this.page = document.createElement("div");
     this.page.className = "markdown-page";
     this.page.append(width, zoom);
-    root.replaceChildren(this.page, group);
+    // Formatting, in live mode.
+    this.toolbar = document.createElement("div");
+    this.toolbar.className = "markdown-toolbar";
+    this.toolbar.setAttribute("role", "toolbar");
+    this.toolbar.setAttribute("aria-label", "Formatting");
+    this.style = button("Paragraph style", () => handlers.onStyleMenu(this.block));
+    this.style.className = "markdown-style";
+    this.toolbar.append(this.style);
+    for (const [style, label, title] of INLINE) {
+      const element = button(title, () => handlers.onFormat({ kind: "inline", style }));
+      element.dataset.format = style;
+      element.textContent = label;
+      this.inline.set(style, element);
+      this.toolbar.append(element);
+    }
+    const code = button("Code (⌘E)", () => handlers.onFormat({ kind: "inline", style: "code" }));
+    code.dataset.format = "code";
+    code.append(icon(ICONS.code));
+    this.inline.set("code", code);
+    const link = button("Link", () => handlers.onLink());
+    link.dataset.format = "link";
+    link.append(icon(ICONS.link));
+    this.inline.set("link", link);
+    this.toolbar.append(code, link);
+
+    root.replaceChildren(this.toolbar, this.page, group);
   }
 
   render(state: MarkdownBarState | null): void {
@@ -91,6 +151,19 @@ export class MarkdownBar implements MarkdownBarPort {
       element.setAttribute("aria-pressed", String(mode === state.mode));
     }
     this.page.hidden = state.mode === "source";
+    const { format } = state;
+    this.toolbar.hidden = format === null;
+    if (format !== null) {
+      this.block = format.block;
+      const name = BLOCK_STYLES.find(([style]) => style === format.block)?.[1] ?? "Text";
+      this.style.textContent = `${name} ▾`;
+      this.style.disabled = format.readOnly;
+      for (const [style, element] of this.inline) {
+        const on = style === "link" ? format.link : format.inline.includes(style);
+        element.setAttribute("aria-pressed", String(on));
+        element.disabled = format.readOnly;
+      }
+    }
     this.slider.value = String(state.width);
     this.percent.textContent = `${Math.round(state.scale * 100)}%`;
   }

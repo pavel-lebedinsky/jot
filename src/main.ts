@@ -41,7 +41,7 @@ import { Preferences } from "./preferences";
 import { CommitView } from "./ui/commitview";
 import { EditorHost } from "./ui/editor";
 import { Picker } from "./ui/picker";
-import { MarkdownBar } from "./ui/markdownbar";
+import { BLOCK_STYLES, MarkdownBar } from "./ui/markdownbar";
 import { PreviewView } from "./ui/previewview";
 import { Sidebar } from "./ui/sidebar";
 import { StatusBar } from "./ui/statusbar";
@@ -64,7 +64,10 @@ async function main(): Promise<void> {
 
   const editor = new EditorHost(element("editor"), {
     onTextChanged: (id) => app.onTextChanged(id),
-    onViewChanged: () => app.onViewChanged(),
+    onViewChanged: () => {
+      app.onViewChanged();
+      markdown.selectionChanged();
+    },
     onZoom: (steps) => markdown.zoomBy(steps),
     markdown: {
       openLink: (href) => void markdown.openLink(href),
@@ -127,7 +130,18 @@ async function main(): Promise<void> {
       onZoomReset: () => markdown.zoomReset(),
       onWidth: (width) => markdown.setWidth(width),
       onWidthDone: () => editor.focus(),
+      onFormat: (action) => markdown.format(action),
+      onLink: () => void markdown.editLink(),
+      onStyleMenu: (current) =>
+        void tauriContextMenu.show(
+          BLOCK_STYLES.map(([style, label]) => ({
+            label,
+            checked: style === current,
+            action: () => markdown.format({ kind: "block", style }),
+          })),
+        ),
     }),
+    picker: { ask: (options) => picker.ask(options) },
     fontSize: () => preferences.settings.fontSize,
     setScale: (scale) =>
       document.documentElement.style.setProperty("--markdown-scale", String(scale)),

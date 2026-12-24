@@ -3,7 +3,7 @@ import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { describe, expect, it } from "vitest";
 
-import { liveMarkdown, liveMarks, toggleTask } from "./livemarkdown";
+import { deleteVisible, liveMarkdown, liveMarks, toggleTask } from "./livemarkdown";
 
 const options = { openLink: () => {}, loadImage: () => Promise.resolve(null) };
 
@@ -32,12 +32,46 @@ function visible(marked: string): string {
 const kinds = (marked: string) => liveMarks(state(marked)).map((mark) => mark.kind);
 
 describe("live Markdown", () => {
-  it("hides markers away from the cursor and shows them beside it", () => {
+  it("hides the symbols, with the cursor on them too", () => {
     expect(visible("# Head\n\n**bold** and *it* `c` ~~no~~\n\nend")).toBe(
       "Head\n\nbold and it c no\n\nend",
     );
-    expect(visible("**bo|cursor|ld** and *it*\n\nend")).toBe("**bold** and it\n\nend");
-    expect(visible("# He|cursor|ad\n\n**b**\n")).toBe("# Head\n\nb\n");
+    expect(visible("# Head\n\n**bo|cursor|ld**\n\n> q\n")).toBe("Head\n\nbold\n\nq\n");
+  });
+
+  it("keeps the cursor after a heading's hidden mark", () => {
+    const start = state("one\n## Two\n");
+    const at = (anchor: number) =>
+      start.update({ selection: { anchor } }).state.selection.main.head;
+    // "## " is 4–7: landing inside it goes to the text…
+    expect(at(4)).toBe(7);
+    expect(at(5)).toBe(7);
+    // …and stepping left from the text goes up a line.
+    const onText = start.update({ selection: { anchor: 7 } }).state;
+    expect(onText.update({ selection: { anchor: 4 } }).state.selection.main.head).toBe(3);
+  });
+
+  /** The text after Backspace or Delete; `null` where the ordinary key is right. */
+  const erased = (marked: string, direction: -1 | 1): string | null => {
+    const current = state(marked);
+    const spec = deleteVisible(current, direction);
+    return spec ? current.update(spec).state.doc.toString() : null;
+  };
+
+  it("deletes what is seen, not the hidden symbol beside it", () => {
+    expect(erased("a **bold**|cursor| z", -1)).toBe("a **bol** z");
+    expect(erased("a |cursor|**bold** z", 1)).toBe("a **old** z");
+    expect(erased("see [docs](u)|cursor|.", -1)).toBe("see [doc](u).");
+    // The last letter takes the symbols with it.
+    expect(erased("a **b**|cursor| z", -1)).toBe("a  z");
+    expect(erased("plain|cursor| text", -1)).toBeNull();
+  });
+
+  it("turns a heading, list item or quote back into text at its start", () => {
+    expect(erased("## |cursor|Head", -1)).toBe("Head");
+    expect(erased("- |cursor|item", -1)).toBe("item");
+    expect(erased("- [ ] |cursor|task", -1)).toBe("task");
+    expect(erased("> |cursor|said", -1)).toBe("said");
   });
 
   it("shows a link as its text", () => {

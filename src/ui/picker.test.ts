@@ -19,4 +19,19 @@ describe("asking for a line of text", () => {
     expect(await answer).toBe("s3cret");
     expect([input.type, input.value]).toEqual(["text", ""]);
   });
+
+  it("takes an empty answer only where one means something", async () => {
+    document.body.replaceChildren();
+    const picker = new Picker(document.body, () => {});
+    const input = document.querySelector("input") as HTMLInputElement;
+
+    const cancelled = picker.ask({ placeholder: "Name" });
+    enter(input);
+    expect(await cancelled).toBeNull();
+
+    const emptied = picker.ask({ placeholder: "Link", initial: "http://old", allowEmpty: true });
+    input.value = "";
+    enter(input);
+    expect(await emptied).toBe("");
+  });
 });

@@ -1,16 +1,34 @@
 // Live Markdown ("what you see is what you get"): the document stays the
-// Markdown text, and decorations draw it formatted. The markers of a piece
-// (`**`, `#`, a link's address…) show only while the cursor or selection
-// touches it, so it can be edited as text. Nothing here rewrites the text,
-// except ticking a task's checkbox.
+// Markdown text, and decorations draw it formatted, without its symbols.
+// Formatting is done with the toolbar and shortcuts (`markdownformat.ts`);
+// the cursor steps over the hidden symbols, and Backspace and Delete remove
+// what is seen. A code block shows its fences, and a table its text, while
+// the cursor is in it.
 
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { ensureSyntaxTree, syntaxTree } from "@codemirror/language";
 import { languages } from "@codemirror/language-data";
-import { type EditorState, type Extension, type Range, StateField } from "@codemirror/state";
-import { Decoration, type DecorationSet, EditorView, WidgetType } from "@codemirror/view";
+import {
+  EditorSelection,
+  EditorState,
+  type Extension,
+  findClusterBreak,
+  Prec,
+  type Range,
+  StateField,
+  type TransactionSpec,
+} from "@codemirror/state";
+import {
+  Decoration,
+  type DecorationSet,
+  EditorView,
+  type KeyBinding,
+  keymap,
+  WidgetType,
+} from "@codemirror/view";
 
 import { renderMarkdown } from "../core/markdown";
+import { toggleInline } from "./markdownformat";
 
 export interface LiveOptions {
   /** Follows a link (Cmd or Ctrl + click). */
@@ -65,18 +83,18 @@ export function liveMarks(state: EditorState): LiveMark[] {
       if (heading) {
         eachLine(from, to, `cm-md-heading cm-md-h${heading[1]}`);
       } else if (name === "HeaderMark" && parent?.name.startsWith("ATX")) {
-        if (!onLines(from, to)) marks.push({ kind: "hide", from, to: withSpace(to) });
+        marks.push({ kind: "hide", from, to: withSpace(to) });
       } else if (name in INLINE) {
         marks.push({ kind: "style", from, to, class: INLINE[name] ?? "" });
       } else if (INLINE_MARKS.has(name) && parent && parent.name in INLINE) {
-        if (!touches(parent.from, parent.to)) marks.push({ kind: "hide", from, to });
+        marks.push({ kind: "hide", from, to });
       } else if (name === "Link") {
         link(node.node);
       } else if (name === "URL" && parent?.name !== "Link" && parent?.name !== "Image") {
         const href = doc.sliceString(from, to);
         marks.push({ kind: "style", from, to, class: "cm-md-link", href });
       } else if (name === "Image") {
-        if (!touches(from, to)) {
+        {
           const url = node.node.getChild("URL");
           const close = doc.sliceString(from, to).indexOf("](");
           marks.push({
@@ -91,19 +109,16 @@ export function liveMarks(state: EditorState): LiveMark[] {
       } else if (name === "Blockquote") {
         eachLine(from, to, "cm-md-quote");
       } else if (name === "QuoteMark") {
-        if (!onLines(from, to)) marks.push({ kind: "hide", from, to: withSpace(to) });
+        marks.push({ kind: "hide", from, to: withSpace(to) });
       } else if (name === "ListMark") {
-        if (onLines(from, from)) return;
         const task = parent?.getChild("Task");
         if (task) marks.push({ kind: "hide", from, to: withSpace(to) });
         else if (parent?.parent?.name === "BulletList") marks.push({ kind: "bullet", from, to });
       } else if (name === "TaskMarker") {
-        if (!onLines(from, from)) {
-          const checked = /x/i.test(doc.sliceString(from, to));
-          marks.push({ kind: "task", from, to, checked });
-        }
+        const checked = /x/i.test(doc.sliceString(from, to));
+        marks.push({ kind: "task", from, to, checked });
       } else if (name === "HorizontalRule") {
-        if (!onLines(from, to)) marks.push({ kind: "rule", from, to });
+        marks.push({ kind: "rule", from, to });
       } else if (name === "FencedCode") {
         eachLine(from, to, "cm-md-codeblock");
         if (!onLines(from, to)) {
@@ -125,7 +140,7 @@ export function liveMarks(state: EditorState): LiveMark[] {
           return false;
         }
       } else if (name === "Escape") {
-        if (!touches(from, to)) marks.push({ kind: "hide", from, to: from + 1 });
+        marks.push({ kind: "hide", from, to: from + 1 });
       }
       return undefined;
     },
@@ -140,11 +155,124 @@ export function liveMarks(state: EditorState): LiveMark[] {
     if (!open || !close || !url) return;
     const href = doc.sliceString(url.from, url.to);
     marks.push({ kind: "style", from: open.to, to: close.from, class: "cm-md-link", href });
-    if (!touches(node.from, node.to)) {
-      marks.push({ kind: "hide", from: open.from, to: open.to });
-      marks.push({ kind: "hide", from: close.from, to: node.to });
+    marks.push({ kind: "hide", from: open.from, to: open.to });
+    marks.push({ kind: "hide", from: close.from, to: node.to });
+  }
+}
+
+/** What takes no cursor positions: it is stepped over and deleted whole. */
+const HIDDEN = new Set<LiveMark["kind"]>(["hide", "bullet", "rule", "task", "image", "table"]);
+/** A line's quote marks, then its heading, task, bullet or number. */
+const PREFIX =
+  /^\s*(?:>[ \t]?)*(?:#{1,6}[ \t]+|[-*+][ \t]+\[[ xX]\][ \t]+|[-*+][ \t]+|\d+[.)][ \t]+)?/;
+
+const prefixLength = (text: string) => PREFIX.exec(text)?.[0].replace(/^\s+$/, "").length ?? 0;
+
+/** The formatted stretch that holds nothing but `from`–`to`, if one does. */
+function onlyContent(
+  state: EditorState,
+  from: number,
+  to: number,
+): { from: number; to: number } | null {
+  for (let node = syntaxTree(state).resolveInner(from, 1); node.parent; node = node.parent) {
+    if (!(node.name in INLINE) && node.name !== "Link") continue;
+    const marks = node.getChildren(
+      node.name === "Link"
+        ? "LinkMark"
+        : node.name === "InlineCode"
+          ? "CodeMark"
+          : node.name === "Strikethrough"
+            ? "StrikethroughMark"
+            : "EmphasisMark",
+    );
+    const open = marks[0];
+    const close = marks[1];
+    if (open && close && open.to === from && close.from === to) {
+      return { from: node.from, to: node.to };
     }
   }
+  return null;
+}
+
+/**
+ * Backspace (-1) or Delete (1) as seen on screen; `null` where the ordinary
+ * one does the right thing. At the start of a heading, list item or quote,
+ * Backspace turns it back into plain text.
+ */
+export function deleteVisible(state: EditorState, direction: -1 | 1): TransactionSpec | null {
+  if (state.readOnly || state.selection.ranges.length > 1) return null;
+  const { main } = state.selection;
+  const remove = (from: number, to: number): TransactionSpec => ({
+    changes: { from, to },
+    selection: { anchor: from },
+    userEvent: direction < 0 ? "delete.backward" : "delete.forward",
+  });
+  if (!main.empty) {
+    // All of a formatted stretch takes its symbols with it.
+    const whole = onlyContent(state, main.from, main.to);
+    return whole ? remove(whole.from, whole.to) : null;
+  }
+
+  const at = main.head;
+  const line = state.doc.lineAt(at);
+  const prefix = prefixLength(line.text);
+  if (direction < 0 && prefix > 0 && at === line.from + prefix) return remove(line.from, at);
+
+  const hidden = liveMarks(state).filter((mark) => mark.kind === "hide");
+  let edge = at;
+  for (;;) {
+    const next = hidden.find((mark) =>
+      direction < 0 ? mark.to === edge && mark.from < edge : mark.from === edge && mark.to > edge,
+    );
+    if (!next) break;
+    edge = direction < 0 ? next.from : next.to;
+  }
+  if (direction < 0 ? edge <= line.from : edge >= line.to) return null;
+  const other = line.from + findClusterBreak(line.text, edge - line.from, direction > 0);
+  const [from, to] = direction < 0 ? [other, edge] : [edge, other];
+  const whole = onlyContent(state, from, to);
+  if (whole) return remove(whole.from, whole.to);
+  return edge === at ? null : remove(from, to);
+}
+
+/**
+ * Keeps the cursor out of the space before a hidden `#` or `>`: typing there
+ * would undo the formatting unseen. Coming from the left edge of the text, it
+ * goes to the end of the line above.
+ */
+const stayAfterPrefix = EditorState.transactionFilter.of((transaction) => {
+  const { selection, startState } = transaction;
+  if (!selection || transaction.docChanged || !selection.main.empty) return transaction;
+  const { head } = selection.main;
+  const line = transaction.newDoc.lineAt(head);
+  const hidden = /^(?:#{1,6}[ \t]+|(?:>[ \t]?)+)/.exec(line.text)?.[0].length ?? 0;
+  if (hidden === 0 || head >= line.from + hidden) return transaction;
+  const before = startState.selection.main.head;
+  const leftward = before === line.from + hidden && line.number > 1;
+  const to = leftward ? line.from - 1 : line.from + hidden;
+  return [transaction, { selection: EditorSelection.cursor(to), sequential: true }];
+});
+
+function shortcuts(): KeyBinding[] {
+  const erase = (direction: -1 | 1) => (view: EditorView) => {
+    const spec = deleteVisible(view.state, direction);
+    if (spec) view.dispatch(spec);
+    return spec !== null;
+  };
+  const format = (style: Parameters<typeof toggleInline>[1]) => (view: EditorView) => {
+    if (!view.state.readOnly) {
+      view.dispatch(toggleInline(view.state, style), { userEvent: "input.format" });
+    }
+    return true;
+  };
+  return [
+    { key: "Backspace", run: erase(-1) },
+    { key: "Delete", run: erase(1) },
+    { key: "Mod-b", run: format("strong") },
+    { key: "Mod-i", run: format("emphasis") },
+    { key: "Mod-Shift-x", run: format("strike") },
+    { key: "Mod-e", run: format("code") },
+  ];
 }
 
 class TextWidget extends WidgetType {
@@ -247,7 +375,13 @@ class TableWidget extends WidgetType {
   }
 }
 
-function decorations(state: EditorState, options: LiveOptions): DecorationSet {
+interface Drawn {
+  decorations: DecorationSet;
+  /** The stretches the cursor steps over. */
+  atomic: DecorationSet;
+}
+
+function draw(state: EditorState, options: LiveOptions): Drawn {
   // CodeMirror refuses a styled stretch of no length (the text of `[](url)`).
   const marks = liveMarks(state).filter((mark) => mark.kind !== "style" || mark.from < mark.to);
   const ranges: Range<Decoration>[] = marks.map((mark) => {
@@ -285,26 +419,36 @@ function decorations(state: EditorState, options: LiveOptions): DecorationSet {
         );
     }
   });
-  return Decoration.set(ranges, true);
+  const atomic = marks.flatMap((mark) =>
+    HIDDEN.has(mark.kind) && "from" in mark && mark.from < mark.to
+      ? [Decoration.replace({}).range(mark.from, mark.to)]
+      : [],
+  );
+  return { decorations: Decoration.set(ranges, true), atomic: Decoration.set(atomic, true) };
 }
 
 /** The extension that draws a Markdown document formatted. */
 export function liveMarkdown(options: LiveOptions): Extension {
-  const field = StateField.define<DecorationSet>({
-    create: (state) => decorations(state, options),
+  const field = StateField.define<Drawn>({
+    create: (state) => draw(state, options),
     update(value, transaction) {
       const redraw =
         transaction.docChanged ||
         transaction.selection !== undefined ||
         transaction.reconfigured ||
         syntaxTree(transaction.startState) !== syntaxTree(transaction.state);
-      return redraw ? decorations(transaction.state, options) : value;
+      return redraw ? draw(transaction.state, options) : value;
     },
-    provide: (from) => EditorView.decorations.from(from),
+    provide: (from) => [
+      EditorView.decorations.from(from, (drawn) => drawn.decorations),
+      EditorView.atomicRanges.of((view) => view.state.field(from).atomic),
+    ],
   });
   return [
     markdown({ base: markdownLanguage, codeLanguages: languages }),
     field,
+    stayAfterPrefix,
+    Prec.highest(keymap.of(shortcuts())),
     EditorView.lineWrapping,
     EditorView.editorAttributes.of({ class: "cm-live" }),
     EditorView.domEventHandlers({

@@ -1858,6 +1858,53 @@ mark {
   color: var(--text);
 }
 
+/* Formatting, at the left of the bar. */
+.markdown-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-right: auto;
+}
+
+.markdown-toolbar[hidden] {
+  display: none;
+}
+
+#markdownbar .markdown-style {
+  min-width: 118px;
+  margin-right: 8px;
+  text-align: left;
+}
+
+#markdownbar .markdown-toolbar button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 26px;
+  height: 22px;
+}
+
+.markdown-toolbar [data-format="strong"] {
+  font-weight: 700;
+}
+
+.markdown-toolbar [data-format="emphasis"] {
+  font-style: italic;
+}
+
+.markdown-toolbar [data-format="strike"] {
+  text-decoration: line-through;
+}
+
+#markdownbar .markdown-toolbar button[aria-pressed="true"] {
+  background: var(--selected-bg);
+  color: var(--text);
+}
+
+#markdownbar button:disabled {
+  opacity: 0.4;
+}
+
 /* The page width: small and gray, like the controls beside it. */
 .markdown-width {
   gap: 6px;

@@ -38,9 +38,12 @@ keeps its own.
 | **Live**    | Formatted while you edit (WYSIWYG) | ⌥⌘V       |
 | **Preview** | The rendered page, read-only       | ⇧⌘V       |
 
-- **Live** never rewrites your file: the text stays Markdown, and markers such as `**`, `#` or a
-  link's address show only while the cursor is on them. Tables are drawn until you move into
-  them; task boxes can be ticked; **Cmd+click** follows a link.
+- **Live** works like a word processor: no Markdown symbols show. A toolbar sets the paragraph
+  style (headings, lists, tasks, quote, code block) and toggles **bold** (⌘B), _italic_ (⌘I),
+  strikethrough (⇧⌘X), code (⌘E) and links. Backspace at the start of a heading or list item
+  turns it back into text. Your file stays Markdown, and only what you format changes. Tables
+  and code fences still show their text while the cursor is in them. **Cmd+click** follows a
+  link.
 - **Preview** opens web links in your browser and files in tabs. Raw HTML is shown as text, not
   run. Images beside the file are shown; images on the web are not fetched.
 
