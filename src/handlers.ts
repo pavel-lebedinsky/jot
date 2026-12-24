@@ -1,3 +1,4 @@
+import type { Outline } from "./outline";
 import { KEYMAP_NAMES, KEYMAP_TITLES, type KeymapName, shortcutLabel } from "./core/keymaps";
 import type { Formats } from "./formats";
 // What each command does. Kept apart from `commands.ts` (the list of ids and
@@ -25,6 +26,7 @@ export interface HandlerDeps {
   preferences: Preferences;
   markdown: Markdown;
   formats: Formats;
+  outline: Outline;
   editor: EditorPort;
   picker: PickerPort;
   backend: Pick<
@@ -74,6 +76,10 @@ export function createCommandHandlers(deps: HandlerDeps): CommandHandlers {
     find_in_files: () => workspace.findInFiles(),
     replace_in_files: () => workspace.replaceInFiles(),
     quick_open: () => workspace.quickOpen(),
+    go_to_symbol: () => {
+      markdown.showText();
+      return deps.outline.goToSymbol();
+    },
     go_to_line: () => {
       markdown.showText();
       editor.goToLine();

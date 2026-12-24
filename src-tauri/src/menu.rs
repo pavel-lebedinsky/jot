@@ -141,6 +141,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
         true,
         &[
             &item("quick_open", "Go to File…")?,
+            &item("go_to_symbol", "Go to Symbol…")?,
             &item("go_to_line", "Go to Line…")?,
             &item("next_change", "Next Change")?,
             &item("prev_change", "Previous Change")?,

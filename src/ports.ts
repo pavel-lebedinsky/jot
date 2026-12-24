@@ -201,6 +201,14 @@ export interface StatusInfo {
   hex?: { offset: number; length: number; insert: boolean };
 }
 
+export interface SymbolList {
+  symbols: (Location & { name: string; kind: string; depth: number })[];
+  /** The one the cursor is in. */
+  current: number;
+  /** The file was too large to read in the time allowed. */
+  partial: boolean;
+}
+
 export interface EditorPort {
   open(
     id: string,
@@ -255,6 +263,8 @@ export interface EditorPort {
   redo(): void;
   find(): void;
   goToLine(): void;
+  /** The active tab's symbols; `null` if its kind of file has none to read. */
+  symbols(): SymbolList | null;
   focus(): void;
 }
 

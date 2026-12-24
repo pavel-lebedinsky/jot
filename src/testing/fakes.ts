@@ -28,6 +28,7 @@ import type {
   EditorPort,
   Location,
   StatusInfo,
+  SymbolList,
   TextRange,
   FormatAction,
   FormatState,
@@ -323,6 +324,8 @@ export class FakeEditor implements EditorPort {
   undo = vi.fn();
   redo = vi.fn();
   find = vi.fn();
+  symbolList: SymbolList | null = null;
+  symbols = () => this.symbolList;
   goToLine = vi.fn();
   focus = vi.fn();
 

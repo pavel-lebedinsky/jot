@@ -39,3 +39,8 @@ from `@codemirror/language-data` in step 1.
 
 - Is the picker enough, or do you want the sidebar view too?
 - Which languages matter most to you? Planned: the order above.
+
+## State
+
+Go to Symbol is built (steps 1 and 2). ⌘R for Jot and Sublime, ⇧⌘O for VS Code (where Open
+Folder loses it), ⌘F12 for JetBrains. The sidebar view (step 3) is not built.

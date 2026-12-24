@@ -80,7 +80,11 @@ export class Picker implements PickerPort {
     });
   }
 
-  pick<T>(options: { placeholder: string; items: PickItem<T>[] }): Promise<T | null> {
+  pick<T>(options: {
+    placeholder: string;
+    items: PickItem<T>[];
+    selected?: number;
+  }): Promise<T | null> {
     this.cancel?.();
     return new Promise<T | null>((resolve) => {
       const input = this.input;
@@ -111,10 +115,11 @@ export class Picker implements PickerPort {
           input.value,
           options.items,
           (item) => item.filterText ?? item.label,
-          MAX_SHOWN,
+          // Starting in the middle of a list needs all of it.
+          options.selected === undefined ? MAX_SHOWN : options.items.length,
         );
         shown = ranked.map((entry) => entry.item);
-        selected = 0;
+        selected = input.value === "" ? (options.selected ?? 0) : 0;
         list.replaceChildren(
           ...ranked.map(({ item, match }, index) => renderItem(item, match.positions, index)),
         );

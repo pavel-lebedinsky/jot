@@ -48,6 +48,7 @@ import { Sidebar } from "./ui/sidebar";
 import { Formats } from "./formats";
 import { useKeymap } from "./core/keymaps";
 import { labelShortcuts } from "./ui/shortcutlabels";
+import { Outline } from "./outline";
 import { Replace } from "./replace";
 import { StatusBar } from "./ui/statusbar";
 import { CompareView } from "./ui/compareview";
@@ -354,7 +355,9 @@ async function main(): Promise<void> {
     },
   });
   const formats = new Formats({ app, picker, dialogs });
+  const outline = new Outline({ app, editor, picker, dialogs });
   const handlers = createCommandHandlers({
+    outline,
     formats,
     compare,
     branches,

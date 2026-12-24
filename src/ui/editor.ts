@@ -15,12 +15,14 @@ import {
 } from "@codemirror/commands";
 import {
   bracketMatching,
+  ensureSyntaxTree,
   defaultHighlightStyle,
   foldGutter,
   indentOnInput,
   indentUnit,
   LanguageDescription,
   syntaxHighlighting,
+  syntaxTree,
 } from "@codemirror/language";
 import { languages } from "@codemirror/language-data";
 import {
@@ -58,6 +60,7 @@ import { DEFAULT_SETTINGS, type Settings } from "../core/settings";
 import { textSize } from "../core/zoom";
 import { liveMarkdown, type LiveOptions } from "./livemarkdown";
 import { minimap } from "./minimap";
+import { hasSymbols, symbolAt, symbolsOf } from "../core/symbols";
 import { findAndReplace } from "./searchpanel";
 import { type HexTarget, HexView } from "./hexview";
 import { editorKeys } from "./editorkeys";
@@ -83,6 +86,7 @@ import type {
   FormatState,
   Location,
   StatusInfo,
+  SymbolList,
   TextRange,
 } from "../ports";
 import type { SettingsTarget } from "../preferences";
@@ -122,6 +126,9 @@ interface Doc {
   /** Edited as bytes in the hex editor; the CodeMirror view does not hold it. */
   binary: boolean;
 }
+
+/** How long reading a file for its symbols may hold up the window. */
+const SYMBOLS_BUDGET_MS = 500;
 
 /** Marks changes that came from disk rather than from the user. */
 const fromDisk = Annotation.define<boolean>();
@@ -663,6 +670,28 @@ export class EditorHost implements EditorPort, SettingsTarget {
   goToLine(): void {
     if (this.activeBinary !== null) this.hex.focusGoTo();
     else if (this.activeId !== null) gotoLine(this.view);
+  }
+
+  symbols(): SymbolList | null {
+    if (this.activeId === null || this.activeBinary !== null) return null;
+    const language = this.doc(this.activeId).languageName;
+    if (language === null || !hasSymbols(language)) return null;
+    const { state } = this.view;
+    const tree = ensureSyntaxTree(state, state.doc.length, SYMBOLS_BUDGET_MS);
+    const found = symbolsOf(
+      tree ?? syntaxTree(state),
+      (from, to) => state.sliceDoc(from, to),
+      language,
+    );
+    return {
+      symbols: found.map(({ name, kind, depth, from, to }) => {
+        const line = state.doc.lineAt(from);
+        const length = to - from;
+        return { name, kind, depth, line: line.number, column: from - line.from, length };
+      }),
+      current: symbolAt(found, state.selection.main.head),
+      partial: tree === null,
+    };
   }
 
   focus(): void {

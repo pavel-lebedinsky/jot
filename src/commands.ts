@@ -51,6 +51,7 @@ export const COMMANDS = [
     shortcut: "Shift+CmdOrCtrl+H",
   },
   { id: "quick_open", title: "Go: Go to File…", shortcut: "CmdOrCtrl+P" },
+  { id: "go_to_symbol", title: "Go: Go to Symbol…", shortcut: "CmdOrCtrl+R" },
   { id: "go_to_line", title: "Go: Go to Line…", shortcut: "CmdOrCtrl+L" },
   { id: "next_change", title: "Go: Next Change", shortcut: "Alt+CmdOrCtrl+Down" },
   { id: "prev_change", title: "Go: Previous Change", shortcut: "Alt+CmdOrCtrl+Up" },

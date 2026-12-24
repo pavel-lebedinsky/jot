@@ -19,6 +19,9 @@ export const PRESETS: Record<KeymapName, Partial<Record<CommandId, string>>> = {
   default: {},
   vscode: {
     go_to_line: "Ctrl+G",
+    // VS Code opens folders with Cmd+O.
+    go_to_symbol: "Shift+CmdOrCtrl+O",
+    open_folder: "",
     toggle_sidebar: "CmdOrCtrl+B",
     show_commit: "Ctrl+Shift+G",
     next_change: "Alt+F5",
@@ -28,6 +31,7 @@ export const PRESETS: Record<KeymapName, Partial<Record<CommandId, string>>> = {
   },
   jetbrains: {
     quick_open: "Shift+CmdOrCtrl+O",
+    go_to_symbol: "CmdOrCtrl+F12",
     open_folder: "",
     command_palette: "Shift+CmdOrCtrl+A",
     show_files: "CmdOrCtrl+1",

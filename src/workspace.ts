@@ -28,7 +28,12 @@ export interface PickItem<T> {
 }
 
 export interface PickerPort {
-  pick<T>(options: { placeholder: string; items: PickItem<T>[] }): Promise<T | null>;
+  pick<T>(options: {
+    placeholder: string;
+    items: PickItem<T>[];
+    /** Which to start on; the whole list is then shown. */
+    selected?: number;
+  }): Promise<T | null>;
   /** Asks for a line of text; `null` if cancelled. */
   ask(options: {
     placeholder: string;

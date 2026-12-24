@@ -126,12 +126,16 @@ window closes:
 | ----------------------------------------------------------------------- | ----------- |
 | Go to File: fuzzy search over open tabs and every file in the folder    | Cmd+P       |
 | Command Palette: every command, searchable                              | Cmd+Shift+P |
+| Go to Symbol: functions, classes and Markdown headings of the file      | Cmd+R       |
 | Go to Line                                                              | Cmd+L       |
 | Find / replace in the current file                                      | Cmd+F       |
 | Find in Files: case, whole-word and regex options; honours `.gitignore` | Cmd+Shift+F |
 | Replace in Files: preview each line, leave any out, then Replace All    | Cmd+Shift+H |
 | Toggle the sidebar (file tree or search)                                | Cmd+\\      |
 | Show the file tree                                                      | Cmd+Shift+E |
+
+**Go to Symbol** reads JavaScript, TypeScript, Python, Rust, Go, Java, C, C++, PHP, CSS and
+Markdown. Other kinds of file have no list.
 
 **Replace in Files** changes files that are open in tabs in the editor and leaves them unsaved;
 other files are rewritten on disk, each keeping its encoding and line endings. It cannot be

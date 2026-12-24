@@ -121,3 +121,13 @@ test("replace in files fits in the sidebar", async ({ page }) => {
   const after = await box(page.locator(".search-after"));
   expect(after.y).toBeGreaterThanOrEqual(before.bottom - 0.5);
 });
+
+test("Go to Symbol lists a file's headings and jumps", async ({ page }) => {
+  const content = Array.from({ length: 40 }, (_, i) => `# Part ${i}\n\ntext\n`).join("\n");
+  await open(page, { theme: "light", tabs: [{ path: "/a.md", content }] });
+  await page.evaluate(() => window.menu("go_to_symbol"));
+  await expect(page.locator(".picker-item")).toHaveCount(40);
+  await page.keyboard.type("Part 33");
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#status")).toContainText("Ln 133");
+});
