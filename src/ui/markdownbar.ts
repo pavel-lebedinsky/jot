@@ -11,6 +11,7 @@ import type {
   MarkdownBarPort,
   MarkdownBarState,
 } from "../ports";
+import { icon } from "./icon";
 
 export interface MarkdownBarHandlers {
   onMode(mode: MarkdownMode): void;
@@ -211,15 +212,4 @@ function button(title: string, action: () => void): HTMLButtonElement {
   element.addEventListener("mousedown", (event) => event.preventDefault());
   element.addEventListener("click", action);
   return element;
-}
-
-function icon(path: string): SVGSVGElement {
-  const namespace = "http://www.w3.org/2000/svg";
-  const svg = document.createElementNS(namespace, "svg");
-  svg.setAttribute("viewBox", "0 0 16 16");
-  svg.setAttribute("aria-hidden", "true");
-  const line = document.createElementNS(namespace, "path");
-  line.setAttribute("d", path);
-  svg.append(line);
-  return svg;
 }

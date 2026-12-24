@@ -25,6 +25,7 @@ import {
   setCell,
   type Table,
 } from "../core/table";
+import { icon } from "./icon";
 
 interface Cell {
   editor: EditorView;
@@ -182,19 +183,27 @@ function remove(context: Context): void {
   view.focus();
 }
 
-type Control = [name: string, label: string, title: string];
+// Each icon shows the table part it acts on, with a plus or a cross.
+type Control = [name: string, icon: string, title: string];
 
-const CONTROLS: Control[] = [
-  ["row-above", "↥ Row", "Insert row above"],
-  ["row-below", "↧ Row", "Insert row below"],
-  ["row-delete", "− Row", "Delete row"],
-  ["column-left", "↤ Col", "Insert column left"],
-  ["column-right", "↦ Col", "Insert column right"],
-  ["column-delete", "− Col", "Delete column"],
-  ["align-left", "⇤", "Align column left"],
-  ["align-center", "↔", "Center column"],
-  ["align-right", "⇥", "Align column right"],
-  ["delete", "✕ Table", "Delete table"],
+/** In groups: rows, columns, alignment, the table. */
+const CONTROLS: Control[][] = [
+  [
+    ["row-above", "M8 1v5M5.5 3.5h5M2 9h12v5H2zM8 9v5", "Insert row above"],
+    ["row-below", "M2 2h12v5H2zM8 2v5M8 10v5M5.5 12.5h5", "Insert row below"],
+    ["row-delete", "M2 2h12v5H2zM8 2v5M5.5 9.5l5 5M10.5 9.5l-5 5", "Delete row"],
+  ],
+  [
+    ["column-left", "M1 8h5M3.5 5.5v5M9 2h5v12H9zM9 8h5", "Insert column left"],
+    ["column-right", "M2 2h5v12H2zM2 8h5M10 8h5M12.5 5.5v5", "Insert column right"],
+    ["column-delete", "M2 2h5v12H2zM2 8h5M9.5 5.5l5 5M14.5 5.5l-5 5", "Delete column"],
+  ],
+  [
+    ["align-left", "M2 3h12M2 6.5h7M2 10h12M2 13.5h7", "Align column left"],
+    ["align-center", "M2 3h12M4.5 6.5h7M2 10h12M4.5 13.5h7", "Center column"],
+    ["align-right", "M2 3h12M7 6.5h7M2 10h12M7 13.5h7", "Align column right"],
+  ],
+  [["delete", "M2.5 4h11M6 4V2h4v2M4 4l.7 10h6.6L12 4M6.7 6.5v5M9.3 6.5v5", "Delete table"]],
 ];
 
 function control(context: Context, name: string): void {
@@ -290,17 +299,21 @@ export class TableWidget extends WidgetType {
 
     const controls = document.createElement("div");
     controls.className = "cm-md-table-controls";
-    for (const [name, label, title] of CONTROLS) {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.dataset.control = name;
-      button.textContent = label;
-      button.title = title;
-      button.setAttribute("aria-label", title);
-      // The cell keeps the focus.
-      button.addEventListener("mousedown", (event) => event.preventDefault());
-      button.addEventListener("click", () => control(context, name));
-      controls.append(button);
+    for (const controlsOfOneKind of CONTROLS) {
+      const group = document.createElement("span");
+      for (const [name, path, title] of controlsOfOneKind) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.dataset.control = name;
+        button.title = title;
+        button.setAttribute("aria-label", title);
+        button.append(icon(path));
+        // The cell keeps the focus.
+        button.addEventListener("mousedown", (event) => event.preventDefault());
+        button.addEventListener("click", () => control(context, name));
+        group.append(button);
+      }
+      controls.append(group);
     }
     const table = document.createElement("table");
     table.append(document.createElement("tbody"));
