@@ -1,24 +1,40 @@
-// The bar above a Markdown tab: Source, Live or Preview, and the zoom of the
-// formatted text.
+// The bar above a Markdown tab: the page width and zoom of the formatted
+// text, and the Source, Live and Preview views.
 
 import type { MarkdownMode } from "../core/markdown";
+import { PAGE_WIDTH } from "../core/zoom";
 import type { MarkdownBarPort, MarkdownBarState } from "../ports";
 
 export interface MarkdownBarHandlers {
   onMode(mode: MarkdownMode): void;
   onZoom(steps: number): void;
   onZoomReset(): void;
+  /** The page width was dragged; `null` asks for the normal one. */
+  onWidth(width: number | null): void;
+  /** The slider was let go of. */
+  onWidthDone(): void;
 }
 
-const MODES: [MarkdownMode, string, string][] = [
-  ["source", "Source", "The Markdown text"],
-  ["live", "Live", "Edit with formatting shown (⌥⌘V)"],
-  ["preview", "Preview", "The rendered page (⇧⌘V)"],
+// 16×16 line icons: `</>`, a pencil and an eye.
+const ICONS = {
+  source: "M5.5 4 1.8 8l3.7 4M10.5 4l3.7 4-3.7 4",
+  live: "M2.5 13.5l.8-3.2 7.6-7.6a1.4 1.4 0 0 1 2 0l.4.4a1.4 1.4 0 0 1 0 2l-7.6 7.6zM9.8 3.8l2.4 2.4",
+  preview:
+    "M1.5 8S3.8 3.5 8 3.5 14.5 8 14.5 8 12.2 12.5 8 12.5 1.5 8 1.5 8zM8 10a2 2 0 1 0 0-4 2 2 0 0 0 0 4z",
+  // A page with arrows to its sides.
+  width: "M1.5 3v10M14.5 3v10M4 8h8M6 6 4 8l2 2M10 6l2 2-2 2",
+};
+
+const MODES: [MarkdownMode, string][] = [
+  ["source", "Source: the Markdown text"],
+  ["live", "Live: edit with formatting shown (⌥⌘V)"],
+  ["preview", "Preview: the rendered page (⇧⌘V)"],
 ];
 
 export class MarkdownBar implements MarkdownBarPort {
   private readonly modes = new Map<MarkdownMode, HTMLButtonElement>();
-  private readonly zoom: HTMLElement;
+  private readonly page: HTMLElement;
+  private readonly slider: HTMLInputElement;
   private readonly percent: HTMLButtonElement;
 
   constructor(
@@ -29,20 +45,43 @@ export class MarkdownBar implements MarkdownBarPort {
     group.className = "markdown-modes";
     group.setAttribute("role", "group");
     group.setAttribute("aria-label", "Markdown view");
-    for (const [mode, label, title] of MODES) {
-      const element = button(label, title, () => handlers.onMode(mode));
+    for (const [mode, title] of MODES) {
+      const element = button(title, () => handlers.onMode(mode));
+      element.dataset.mode = mode;
+      element.append(icon(ICONS[mode]));
       this.modes.set(mode, element);
       group.append(element);
     }
-    this.zoom = document.createElement("div");
-    this.zoom.className = "markdown-zoom";
-    this.percent = button("100%", "Actual size (⌘0)", () => handlers.onZoomReset());
-    this.zoom.append(
-      button("−", "Zoom out (⌘−)", () => handlers.onZoom(-1)),
-      this.percent,
-      button("+", "Zoom in (⌘=)", () => handlers.onZoom(1)),
-    );
-    root.replaceChildren(this.zoom, group);
+
+    const width = document.createElement("label");
+    width.className = "markdown-width";
+    width.title = "Page width (double-click for the normal width)";
+    this.slider = document.createElement("input");
+    this.slider.type = "range";
+    this.slider.min = String(PAGE_WIDTH.min);
+    this.slider.max = String(PAGE_WIDTH.max);
+    this.slider.step = String(PAGE_WIDTH.step);
+    this.slider.setAttribute("aria-label", "Page width");
+    this.slider.addEventListener("input", () => handlers.onWidth(Number(this.slider.value)));
+    this.slider.addEventListener("change", () => handlers.onWidthDone());
+    this.slider.addEventListener("dblclick", () => handlers.onWidth(null));
+    width.append(icon(ICONS.width), this.slider);
+
+    const zoom = document.createElement("div");
+    zoom.className = "markdown-zoom";
+    this.percent = button("Actual size (⌘0)", () => handlers.onZoomReset());
+    this.percent.className = "markdown-percent";
+    const out = button("Zoom out (⌘−)", () => handlers.onZoom(-1));
+    out.textContent = "−";
+    const into = button("Zoom in (⌘=)", () => handlers.onZoom(1));
+    into.textContent = "+";
+    zoom.append(out, this.percent, into);
+
+    // What only the formatted views have.
+    this.page = document.createElement("div");
+    this.page.className = "markdown-page";
+    this.page.append(width, zoom);
+    root.replaceChildren(this.page, group);
   }
 
   render(state: MarkdownBarState | null): void {
@@ -51,19 +90,31 @@ export class MarkdownBar implements MarkdownBarPort {
     for (const [mode, element] of this.modes) {
       element.setAttribute("aria-pressed", String(mode === state.mode));
     }
-    this.zoom.hidden = state.mode === "source";
+    this.page.hidden = state.mode === "source";
+    this.slider.value = String(state.width);
     this.percent.textContent = `${Math.round(state.scale * 100)}%`;
   }
 }
 
-function button(label: string, title: string, action: () => void): HTMLButtonElement {
+function button(title: string, action: () => void): HTMLButtonElement {
   const element = document.createElement("button");
   element.type = "button";
-  element.textContent = label;
   element.title = title;
+  element.setAttribute("aria-label", title);
   element.tabIndex = -1;
   // The text keeps the focus.
   element.addEventListener("mousedown", (event) => event.preventDefault());
   element.addEventListener("click", action);
   return element;
+}
+
+function icon(path: string): SVGSVGElement {
+  const namespace = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(namespace, "svg");
+  svg.setAttribute("viewBox", "0 0 16 16");
+  svg.setAttribute("aria-hidden", "true");
+  const line = document.createElementNS(namespace, "path");
+  line.setAttribute("d", path);
+  svg.append(line);
+  return svg;
 }

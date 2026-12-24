@@ -13,6 +13,7 @@ describe("Markdown views and zoom", () => {
   let bar: MarkdownBarState | null;
   let shown: { id: string; html: string } | null;
   let scale: number;
+  let width: string;
   const reveal = vi.fn<(id: string) => void>();
 
   beforeEach(async () => {
@@ -22,6 +23,7 @@ describe("Markdown views and zoom", () => {
     bar = null;
     shown = null;
     scale = 1;
+    width = "";
     reveal.mockClear();
     let next = 0;
     app = new App(
@@ -49,6 +51,7 @@ describe("Markdown views and zoom", () => {
       bar: { render: (state) => (bar = state) },
       fontSize: () => 14,
       setScale: (value) => (scale = value),
+      setPageWidth: (value) => (width = value),
     });
     app.onTabsChanged(() => markdown.update());
     app.onTextEdited(() => {
@@ -63,7 +66,7 @@ describe("Markdown views and zoom", () => {
   const activeId = () => app.activeTab?.id ?? "";
 
   it("offers the bar for Markdown files only", async () => {
-    expect(bar).toEqual({ mode: "source", scale: 1 });
+    expect(bar).toEqual({ mode: "source", scale: 1, width: 46 });
     await app.openPath("/p/b.txt");
     expect(bar).toBeNull();
   });
@@ -102,7 +105,7 @@ describe("Markdown views and zoom", () => {
     markdown.zoomBy(1);
     expect(app.workspace).toMatchObject({ zoom: 2, markdownZoom: 1 });
     expect(scale).toBe(1.1);
-    expect(bar).toEqual({ mode: "preview", scale: 1.1 });
+    expect(bar).toEqual({ mode: "preview", scale: 1.1, width: 46 });
 
     markdown.zoomReset();
     expect(app.workspace).toMatchObject({ zoom: 2, markdownZoom: 0 });
@@ -116,6 +119,21 @@ describe("Markdown views and zoom", () => {
     await app.flush();
     expect(backend.manifests.at(-1)?.workspace.zoom).toBe(3);
     expect(backend.files.size).toBe(2);
+  });
+
+  it("keeps the page width in this window's session, and resets it", async () => {
+    markdown.setMode("preview");
+    markdown.setWidth(60);
+    expect(width).toBe("60em");
+    expect(bar?.width).toBe(60);
+    await app.flush();
+    expect(backend.manifests.at(-1)?.workspace.markdownWidth).toBe(60);
+
+    markdown.setWidth(500);
+    expect(width).toBe("none");
+    markdown.setWidth(null);
+    expect(width).toBe("46em");
+    expect(app.workspace.markdownWidth).toBeNull();
   });
 
   it("follows links: web outside, anchors in place, files in tabs", async () => {

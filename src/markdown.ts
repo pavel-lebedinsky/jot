@@ -11,8 +11,15 @@ import {
   renderMarkdown,
 } from "./core/markdown";
 import { errorMessage } from "./core/text";
-import { markdownScale, zoomMarkdown, zoomText } from "./core/zoom";
-import type { Backend, Dialogs, EditorPort, MarkdownBarPort, PreviewPort } from "./ports";
+import { markdownScale, pageWidth, pageWidthCss, zoomMarkdown, zoomText } from "./core/zoom";
+import type {
+  Backend,
+  Dialogs,
+  EditorPort,
+  MarkdownBarPort,
+  MarkdownBarState,
+  PreviewPort,
+} from "./ports";
 
 export interface MarkdownDeps {
   app: Pick<App, "activeTab" | "setMarkdownMode" | "openPath" | "workspace" | "updateWorkspace">;
@@ -25,6 +32,8 @@ export interface MarkdownDeps {
   fontSize(): number;
   /** Draws rendered Markdown at `scale` times its normal size. */
   setScale(scale: number): void;
+  /** Limits the formatted page to a CSS `max-width`. */
+  setPageWidth(width: string): void;
 }
 
 export class Markdown {
@@ -40,7 +49,7 @@ export class Markdown {
     const tab = this.deps.app.activeTab;
     const mode = this.mode;
     const offered = tab !== null && (mode !== "source" || isMarkdownFile(tab.fileName));
-    this.deps.bar.render(offered ? { mode, scale: this.scale() } : null);
+    this.deps.bar.render(offered ? this.barState() : null);
     if (tab === null) {
       this.deps.preview.hide();
       return;
@@ -90,7 +99,28 @@ export class Markdown {
   applyZoom(): void {
     this.deps.editor.setZoom(this.deps.app.workspace.zoom);
     this.deps.setScale(this.scale());
+    this.deps.setPageWidth(pageWidthCss(this.width()));
     this.update();
+  }
+
+  // --------------------------------------------------------------- width --
+
+  /** Sets the width of the formatted page; `null` puts back the normal one. */
+  setWidth(width: number | null): void {
+    this.deps.app.updateWorkspace({ markdownWidth: width === null ? null : pageWidth(width) });
+    this.deps.setPageWidth(pageWidthCss(this.width()));
+    // The text rewraps: the editor has to measure it again.
+    this.deps.editor.setZoom(this.deps.app.workspace.zoom);
+    // Not `update`: a dragged slider must not render the page at every step.
+    this.deps.bar.render(this.barState());
+  }
+
+  private width(): number {
+    return pageWidth(this.deps.app.workspace.markdownWidth);
+  }
+
+  private barState(): MarkdownBarState {
+    return { mode: this.mode, scale: this.scale(), width: this.width() };
   }
 
   private scale(): number {

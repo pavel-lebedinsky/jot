@@ -1,6 +1,15 @@
 import { describe, expect, it } from "vitest";
 
-import { markdownScale, textSize, zoomMarkdown, zoomText } from "./zoom";
+import { markdownScale, pageWidth, pageWidthCss, textSize, zoomMarkdown, zoomText } from "./zoom";
+
+describe("page width", () => {
+  it("has a normal value, limits, and a whole-window end", () => {
+    expect(pageWidth(null)).toBe(46);
+    expect([pageWidth(1), pageWidth(500)]).toEqual([30, 110]);
+    expect(pageWidthCss(46)).toBe("46em");
+    expect(pageWidthCss(110)).toBe("none");
+  });
+});
 
 describe("zoom", () => {
   it("moves the font size from the one in settings, within limits", () => {

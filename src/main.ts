@@ -125,10 +125,13 @@ async function main(): Promise<void> {
       onMode: (mode) => markdown.setMode(mode),
       onZoom: (steps) => markdown.zoomBy(steps),
       onZoomReset: () => markdown.zoomReset(),
+      onWidth: (width) => markdown.setWidth(width),
+      onWidthDone: () => editor.focus(),
     }),
     fontSize: () => preferences.settings.fontSize,
     setScale: (scale) =>
       document.documentElement.style.setProperty("--markdown-scale", String(scale)),
+    setPageWidth: (width) => document.documentElement.style.setProperty("--markdown-width", width),
   });
 
   const picker = new Picker(document.body, () => editor.focus());

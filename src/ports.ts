@@ -242,6 +242,8 @@ export interface MarkdownBarState {
   mode: "source" | "live" | "preview";
   /** The zoom of formatted text: 1 is normal. */
   scale: number;
+  /** The width of the formatted page; see `PAGE_WIDTH`. */
+  width: number;
 }
 
 export interface MarkdownBarPort {

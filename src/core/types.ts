@@ -47,6 +47,8 @@ export interface WorkspaceState {
   zoom: number;
   /** This window's zoom of formatted Markdown, in steps of 10%. */
   markdownZoom: number;
+  /** This window's width of the formatted page, in ems; `null` is normal. */
+  markdownWidth: number | null;
 }
 
 export const DEFAULT_WORKSPACE: WorkspaceState = {
@@ -56,6 +58,7 @@ export const DEFAULT_WORKSPACE: WorkspaceState = {
   sidebarWidth: null,
   zoom: 0,
   markdownZoom: 0,
+  markdownWidth: null,
 };
 
 export interface Manifest {

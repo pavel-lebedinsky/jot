@@ -1814,7 +1814,7 @@ mark {
 }
 
 #markdownbar[hidden],
-.markdown-zoom[hidden],
+.markdown-page[hidden],
 #preview[hidden] {
   display: none;
 }
@@ -1823,6 +1823,44 @@ mark {
 .markdown-zoom {
   display: flex;
   gap: 2px;
+}
+
+/* The slider sits in the middle of the bar, above the page it sizes. */
+.markdown-page {
+  display: flex;
+  flex: 1;
+  justify-content: flex-end;
+  gap: 12px;
+}
+
+.markdown-width {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  color: var(--text-muted);
+}
+
+.markdown-width input {
+  width: min(260px, 50%);
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+#markdownbar svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.markdown-modes button {
+  display: flex;
+  align-items: center;
 }
 
 #markdownbar button {
@@ -1843,7 +1881,7 @@ mark {
   color: var(--text);
 }
 
-.markdown-zoom button:nth-child(2) {
+#markdownbar .markdown-percent {
   min-width: 52px;
 }
 
@@ -1863,7 +1901,7 @@ mark {
 }
 
 #preview > .markdown-body {
-  max-width: 46em;
+  max-width: var(--markdown-width, 46em);
   margin: 0 auto;
   padding: 24px 32px 64px;
 }
@@ -1964,7 +2002,7 @@ mark {
 }
 
 .cm-editor.cm-live .cm-content {
-  max-width: 46em;
+  max-width: var(--markdown-width, 46em);
   margin: 0 auto;
   padding: 24px 32px 64px;
 }

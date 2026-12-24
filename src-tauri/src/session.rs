@@ -102,6 +102,8 @@ pub struct WorkspaceState {
     pub zoom: i32,
     /// This window's zoom of formatted Markdown.
     pub markdown_zoom: i32,
+    /// This window's width of the formatted page, in ems; `None` is normal.
+    pub markdown_width: Option<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -129,6 +131,7 @@ impl Manifest {
                 sidebar_width: None,
                 zoom: 0,
                 markdown_zoom: 0,
+                markdown_width: None,
             },
         }
     }
@@ -579,6 +582,7 @@ mod tests {
             sidebar_width: Some(320),
             zoom: 2,
             markdown_zoom: -1,
+            markdown_width: Some(60),
         };
         store.save_manifest(&saved).unwrap();
         assert_eq!(store.restore().workspace, saved.workspace);

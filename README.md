@@ -27,8 +27,10 @@ but not yet released.
 
 ### Markdown
 
-A bar above a Markdown file (`.md`, `.markdown`) switches how it is shown; each tab remembers
-its own choice.
+A bar above a Markdown file (`.md`, `.markdown`) switches how it is shown, with an icon for
+each view; each tab remembers its own choice. In Live and Preview, the slider on that bar sets
+the **page width**, up to the whole window (double-click it for the normal width); each window
+keeps its own.
 
 | View        | What you see                       | Shortcut  |
 | ----------- | ---------------------------------- | --------- |

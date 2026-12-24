@@ -148,6 +148,7 @@ describe("App", () => {
         sidebarWidth: 300,
         zoom: 0,
         markdownZoom: 0,
+        markdownWidth: null,
       };
       backend.session = {
         activeTabId: "b",
@@ -442,6 +443,7 @@ describe("App", () => {
       sidebarWidth: null,
       zoom: 0,
       markdownZoom: 0,
+      markdownWidth: null,
     };
 
     it("start with no tab instead of an empty Untitled one", async () => {
@@ -522,6 +524,7 @@ describe("App", () => {
         sidebarWidth: null,
         zoom: 0,
         markdownZoom: 0,
+        markdownWidth: null,
       };
       await app.start();
       expect(title).toBe("jot — Jot");
