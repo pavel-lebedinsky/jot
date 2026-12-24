@@ -1807,7 +1807,8 @@ mark {
   display: flex;
   flex: none;
   justify-content: flex-end;
-  gap: 12px;
+  align-items: center;
+  gap: 14px;
   padding: 3px 8px;
   border-bottom: 1px solid var(--border);
   user-select: none;
@@ -1819,33 +1820,19 @@ mark {
   display: none;
 }
 
-.markdown-modes,
-.markdown-zoom {
+.markdown-zoom,
+.markdown-page,
+.markdown-width {
   display: flex;
+  align-items: center;
+}
+
+.markdown-zoom {
   gap: 2px;
 }
 
-/* The slider sits in the middle of the bar, above the page it sizes. */
 .markdown-page {
-  display: flex;
-  flex: 1;
-  justify-content: flex-end;
-  gap: 12px;
-}
-
-.markdown-width {
-  display: flex;
-  flex: 1;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  color: var(--text-muted);
-}
-
-.markdown-width input {
-  width: min(260px, 50%);
-  margin: 0;
-  accent-color: var(--accent);
+  gap: 14px;
 }
 
 #markdownbar svg {
@@ -1858,15 +1845,10 @@ mark {
   stroke-linejoin: round;
 }
 
-.markdown-modes button {
-  display: flex;
-  align-items: center;
-}
-
 #markdownbar button {
-  padding: 1px 9px;
+  padding: 2px 8px;
   border: 0;
-  border-radius: 4px;
+  border-radius: 5px;
   background: transparent;
   color: var(--text-muted);
 }
@@ -1876,9 +1858,60 @@ mark {
   color: var(--text);
 }
 
-#markdownbar button[aria-pressed="true"] {
-  background: var(--selected-bg);
-  color: var(--text);
+/* The page width: small and gray, like the controls beside it. */
+.markdown-width {
+  gap: 6px;
+  color: var(--text-muted);
+}
+
+.markdown-width input {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 96px;
+  height: 14px;
+  margin: 0;
+  background: transparent;
+}
+
+.markdown-width input::-webkit-slider-runnable-track {
+  height: 3px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--text-muted) 40%, transparent);
+}
+
+.markdown-width input::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 11px;
+  height: 11px;
+  margin-top: -4px;
+  border-radius: 50%;
+  background: var(--text-muted);
+}
+
+.markdown-width input:hover::-webkit-slider-thumb {
+  background: var(--text);
+}
+
+/* The three views: one control, the current one filled. */
+.markdown-modes {
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--chrome-bg);
+}
+
+#markdownbar .markdown-modes button {
+  display: flex;
+  align-items: center;
+  padding: 2px 10px;
+}
+
+#markdownbar .markdown-modes button[aria-pressed="true"] {
+  background: var(--accent);
+  color: #ffffff;
 }
 
 #markdownbar .markdown-percent {
