@@ -6,6 +6,7 @@ mod commands;
 mod dircompare;
 #[cfg(target_os = "macos")]
 mod dock;
+mod encoding;
 mod error;
 mod files;
 mod git;

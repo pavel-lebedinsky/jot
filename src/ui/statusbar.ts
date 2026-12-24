@@ -6,6 +6,8 @@ export interface StatusBarHandlers {
   onBranchClick(): void;
   /** The progress of a fetch, pull or push was clicked: cancel it. */
   onProgressClick(): void;
+  /** The encoding was clicked. */
+  onEncodingClick(): void;
 }
 
 export class StatusBar implements StatusBarPort {
@@ -15,6 +17,9 @@ export class StatusBar implements StatusBarPort {
   private readonly branchName = document.createElement("span");
   private readonly branchCounts = document.createElement("span");
   private readonly details = document.createElement("span");
+  private readonly before = document.createElement("span");
+  private readonly encoding = document.createElement("span");
+  private readonly after = document.createElement("span");
 
   constructor(root: HTMLElement, handlers: StatusBarHandlers) {
     this.progress.className = "status-progress";
@@ -23,6 +28,10 @@ export class StatusBar implements StatusBarPort {
     this.progress.addEventListener("click", () => handlers.onProgressClick());
     this.branch.addEventListener("click", () => handlers.onBranchClick());
     this.details.className = "status-details";
+    this.encoding.className = "status-encoding";
+    this.encoding.title = "Reopen or save with another encoding";
+    this.encoding.addEventListener("click", () => handlers.onEncodingClick());
+    this.details.append(this.before, this.encoding, this.after);
     this.branch.className = "status-branch";
     this.branchName.className = "status-branch-name";
     this.branchCounts.className = "status-branch-counts";
@@ -50,19 +59,25 @@ export class StatusBar implements StatusBarPort {
 
   render(status: StatusInfo | null): void {
     if (status === null) {
-      this.position.textContent = "";
-      this.details.textContent = "";
+      for (const part of [this.position, this.before, this.encoding, this.after]) {
+        part.textContent = "";
+      }
+      return;
+    }
+    const { hex } = status;
+    this.encoding.textContent = status.encoding ?? "UTF-8";
+    if (hex) {
+      const at = hex.offset.toString(16).toUpperCase();
+      this.position.textContent = `Offset 0x${at} (${hex.offset}) of ${hex.length} bytes`;
+      this.before.textContent = `${hex.insert ? "Insert" : "Overwrite"}    `;
+      this.after.textContent = "";
       return;
     }
     let position = `Ln ${status.line}, Col ${status.column}`;
     if (status.selections > 1) position += ` (${status.selections} selections)`;
     else if (status.selectedChars > 0) position += ` (${status.selectedChars} selected)`;
     this.position.textContent = position;
-    this.details.textContent = [
-      status.indent,
-      "UTF-8",
-      status.lineEnding,
-      status.language ?? "Plain Text",
-    ].join("    ");
+    this.before.textContent = `${status.indent}    `;
+    this.after.textContent = `    ${status.lineEnding}    ${status.language ?? "Plain Text"}`;
   }
 }

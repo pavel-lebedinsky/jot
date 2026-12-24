@@ -33,6 +33,9 @@ export interface TabRecord extends ViewState {
   diskModified: number | null;
   /** Set for a read-only tab; its text is read from Git again on restore. */
   version?: FileVersion | null;
+  /** The file's encoding, when not plain UTF-8. */
+  encoding?: string | null;
+  bom?: boolean;
 }
 
 export type SidebarView = "files" | "search" | "commit";
@@ -76,6 +79,8 @@ export interface RestoredTab extends ViewState {
   content: string;
   dirty: boolean;
   diskModified: number | null;
+  encoding?: string | null;
+  bom?: boolean;
 }
 
 export interface RestoredSession {
@@ -88,6 +93,9 @@ export interface FileContents {
   content: string;
   /** Modification time in ms since the epoch, if known. */
   modified: number | null;
+  /** The encoding it was read with, or `binary`; UTF-8 if absent. */
+  encoding?: string;
+  bom?: boolean;
 }
 
 export interface DirEntry {

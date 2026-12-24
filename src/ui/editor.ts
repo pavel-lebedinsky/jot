@@ -65,6 +65,7 @@ import { textSize } from "../core/zoom";
 import { liveMarkdown, type LiveOptions } from "./livemarkdown";
 import { minimap } from "./minimap";
 import { findAndReplace } from "./searchpanel";
+import { type HexTarget, HexView } from "./hexview";
 import { editingView } from "./livetable";
 import {
   editList,
@@ -123,6 +124,8 @@ interface Doc {
   languageName: string | null;
   readOnly: boolean;
   live: boolean;
+  /** Edited as bytes in the hex editor; the CodeMirror view does not hold it. */
+  binary: boolean;
 }
 
 /** Marks changes that came from disk rather than from the user. */
@@ -186,12 +189,16 @@ export class EditorHost implements EditorPort, SettingsTarget {
   private readonly live = new Compartment();
   private zoomSteps = 0;
   private blameOn = false;
+  private readonly hex: HexView;
 
   constructor(
     root: HTMLElement,
     private readonly callbacks: EditorCallbacks,
   ) {
     this.view = new EditorView({ parent: root });
+    this.hex = new HexView(root, () => {
+      if (this.activeId !== null) this.callbacks.onViewChanged(this.activeId);
+    });
     this.view.scrollDOM.addEventListener(
       "scroll",
       () => {
@@ -247,7 +254,8 @@ export class EditorHost implements EditorPort, SettingsTarget {
   }
 
   format(action: FormatAction): void {
-    if (this.activeId === null || this.view.state.readOnly) return;
+    if (this.activeId === null || this.activeBinary !== null) return;
+    if (this.view.state.readOnly) return;
     const target = editingView(this.view);
     const inCell = target !== this.view;
     const { state } = target;
@@ -270,7 +278,7 @@ export class EditorHost implements EditorPort, SettingsTarget {
   }
 
   formatState(): FormatState | null {
-    if (this.activeId === null) return null;
+    if (this.activeId === null || this.activeBinary !== null) return null;
     const target = editingView(this.view);
     return { ...formatState(target.state), cell: target !== this.view };
   }
@@ -281,7 +289,7 @@ export class EditorHost implements EditorPort, SettingsTarget {
 
   setLive(id: string, live: boolean): void {
     const doc = this.docs.get(id);
-    if (!doc || doc.live === live) return;
+    if (!doc || doc.binary || doc.live === live) return;
     doc.live = live;
     this.applyTransaction(id, {
       effects: this.live.reconfigure(live ? liveMarkdown(this.callbacks.markdown) : []),
@@ -324,7 +332,12 @@ export class EditorHost implements EditorPort, SettingsTarget {
     fileName: string | null,
     view: ViewState | null,
     readOnly = false,
+    binary = false,
   ): void {
+    if (binary) {
+      this.openBinary(id, content, view);
+      return;
+    }
     let state = EditorState.create({
       doc: content,
       extensions: [
@@ -355,14 +368,69 @@ export class EditorHost implements EditorPort, SettingsTarget {
       languageName: null,
       readOnly,
       live: false,
+      binary: false,
     });
     void this.loadLanguage(id, fileName);
+  }
+
+  /** Bytes are kept in a state of their own, with `\n` the only separator. */
+  private openBinary(id: string, content: string, view: ViewState | null): void {
+    let state = EditorState.create({
+      doc: content,
+      extensions: [history(), EditorState.lineSeparator.of("\n")],
+    });
+    const clamp = (pos: number) => Math.max(0, Math.min(pos, state.doc.length));
+    const selection = view?.selection ?? null;
+    if (selection !== null) {
+      state = state.update({
+        selection: EditorSelection.single(clamp(selection.anchor), clamp(selection.head)),
+      }).state;
+    }
+    this.docs.set(id, {
+      state,
+      lineEnding: "\n",
+      scrollAnchor: clamp(view?.scrollAnchor ?? 0),
+      languageName: null,
+      readOnly: false,
+      live: false,
+      binary: true,
+    });
+  }
+
+  /** What the hex editor edits: the tab's state, changed as the view would. */
+  private hexTarget(id: string): HexTarget & { apply(transaction: Transaction): void } {
+    const doc = this.doc(id);
+    const apply = (transaction: Transaction) => {
+      doc.state = transaction.state;
+      if (transaction.docChanged) this.callbacks.onTextChanged(id);
+      else this.callbacks.onViewChanged(id);
+      this.hex.draw();
+    };
+    return {
+      get state() {
+        return doc.state;
+      },
+      dispatch: (spec) => apply(doc.state.update(spec)),
+      apply,
+    };
+  }
+
+  /** The tab on screen, if it is in the hex editor. */
+  private get activeBinary(): string | null {
+    return this.activeId !== null && this.docs.get(this.activeId)?.binary ? this.activeId : null;
   }
 
   show(id: string): void {
     const doc = this.doc(id);
     this.stashActive();
     this.activeId = id;
+    this.view.dom.style.display = doc.binary ? "none" : "";
+    if (doc.binary) {
+      this.view.setState(EditorState.create({ doc: "" }));
+      this.hex.show(this.hexTarget(id), doc.scrollAnchor ?? 0);
+      return;
+    }
+    this.hex.hide();
     this.view.setState(doc.state);
     // Put the tab's saved top line back at the top; a tab never scrolled
     // just keeps its cursor visible.
@@ -375,6 +443,7 @@ export class EditorHost implements EditorPort, SettingsTarget {
   }
 
   close(id: string): void {
+    if (this.activeBinary === id) this.hex.hide();
     this.docs.delete(id);
     if (this.activeId === id) this.activeId = null;
   }
@@ -394,19 +463,22 @@ export class EditorHost implements EditorPort, SettingsTarget {
   getViewState(id: string): ViewState {
     if (!this.docs.has(id)) return { selection: null, scrollAnchor: null };
     const { anchor, head } = this.stateOf(id).selection.main;
-    const scrollAnchor = id === this.activeId ? this.topVisiblePos() : this.doc(id).scrollAnchor;
+    const onScreen = () => (this.doc(id).binary ? this.hex.topOffset : this.topVisiblePos());
+    const scrollAnchor = id === this.activeId ? onScreen() : this.doc(id).scrollAnchor;
     return { selection: { anchor, head }, scrollAnchor };
   }
 
   setFileName(id: string, fileName: string): void {
+    if (this.doc(id).binary) return;
     void this.loadLanguage(id, fileName);
   }
 
   replaceText(id: string, content: string): void {
     const doc = this.doc(id);
     if (doc.readOnly) return;
-    doc.lineEnding = detectLineEnding(content);
-    const change = diffRange(this.stateOf(id).doc.toString(), normalizeNewlines(content));
+    if (!doc.binary) doc.lineEnding = detectLineEnding(content);
+    const current = this.stateOf(id);
+    const change = diffRange(current.sliceDoc(0, current.doc.length), this.inDocument(id, content));
     if (change === null) return;
     this.applyTransaction(id, {
       changes: change,
@@ -415,14 +487,19 @@ export class EditorHost implements EditorPort, SettingsTarget {
   }
 
   editText(id: string, content: string): void {
-    const change = diffRange(this.stateOf(id).doc.toString(), normalizeNewlines(content));
+    const state = this.stateOf(id);
+    const change = diffRange(state.sliceDoc(0, state.doc.length), this.inDocument(id, content));
     if (change !== null) this.userEdit(id, change);
   }
 
   replaceRange(id: string, from: number, to: number, text: string): void {
     const length = this.stateOf(id).doc.length;
     if (from < 0 || to > length || from > to) return;
-    this.userEdit(id, { from, to, insert: normalizeNewlines(text) });
+    this.userEdit(id, { from, to, insert: this.inDocument(id, text) });
+  }
+
+  private inDocument(id: string, text: string): string {
+    return this.doc(id).binary ? text : normalizeNewlines(text);
   }
 
   getSelection(id: string): TextRange | null {
@@ -435,11 +512,17 @@ export class EditorHost implements EditorPort, SettingsTarget {
   clear(): void {
     this.stashActive();
     this.activeId = null;
+    this.hex.hide();
+    this.view.dom.style.display = "";
     this.view.setState(EditorState.create({ doc: "" }));
   }
 
   selectAll(): void {
     if (this.activeId === null) return;
+    if (this.activeBinary !== null) {
+      this.hex.selectAll();
+      return;
+    }
     selectAll(this.view);
     this.view.focus();
   }
@@ -447,7 +530,7 @@ export class EditorHost implements EditorPort, SettingsTarget {
   /** Changes a tab's text as the user would, marking it unsaved. */
   private userEdit(id: string, changes: ChangeSpec): void {
     if (this.doc(id).readOnly) return;
-    if (id === this.activeId) {
+    if (id === this.activeId && !this.doc(id).binary) {
       this.view.dispatch({ changes, userEvent: "input.compare" });
       return;
     }
@@ -455,6 +538,7 @@ export class EditorHost implements EditorPort, SettingsTarget {
     const doc = this.doc(id);
     doc.state = doc.state.update({ changes, userEvent: "input.compare" }).state;
     this.callbacks.onTextChanged(id);
+    if (id === this.activeId) this.hex.draw();
   }
 
   /**
@@ -497,6 +581,7 @@ export class EditorHost implements EditorPort, SettingsTarget {
 
   reveal(id: string, location: Location): void {
     if (id !== this.activeId) this.show(id);
+    if (this.activeBinary !== null) return;
     const { doc } = this.view.state;
     const line = doc.line(Math.max(1, Math.min(location.line, doc.lines)));
     const from = Math.min(line.from + location.column, line.to);
@@ -515,7 +600,11 @@ export class EditorHost implements EditorPort, SettingsTarget {
     const main = state.selection.main;
     const line = state.doc.lineAt(main.head);
     const { tabSize, insertSpaces } = this.settings;
+    const hex = doc.binary
+      ? { offset: main.head, length: state.doc.length, insert: this.hex.insertMode }
+      : undefined;
     return {
+      ...(hex && { hex }),
       line: line.number,
       column: main.head - line.from + 1,
       selections: state.selection.ranges.length,
@@ -529,7 +618,7 @@ export class EditorHost implements EditorPort, SettingsTarget {
   // ------------------------------------------------------------ commands --
 
   setChangeBase(id: string, base: string | null): void {
-    if (!this.docs.has(id)) return;
+    if (this.docs.get(id)?.binary !== false) return;
     this.applyTransaction(id, {
       effects: changeBase(base === null ? null : normalizeNewlines(base)),
     });
@@ -538,7 +627,8 @@ export class EditorHost implements EditorPort, SettingsTarget {
   /** Shows or hides the blame gutter in every tab. */
   setBlame(on: boolean): void {
     this.blameOn = on;
-    for (const id of this.docs.keys()) {
+    for (const [id, doc] of this.docs) {
+      if (doc.binary) continue;
       this.applyTransaction(id, { effects: this.blame.reconfigure(this.blameExtension(id)) });
     }
   }
@@ -548,29 +638,42 @@ export class EditorHost implements EditorPort, SettingsTarget {
   }
 
   goToChange(direction: 1 | -1): void {
-    if (this.activeId !== null) goToChange(this.view, direction);
+    if (this.activeId !== null && this.activeBinary === null) goToChange(this.view, direction);
   }
 
   // With no tab shown (an empty folder window) there is nothing to act on.
 
   undo(): void {
-    if (this.activeId !== null) undo(this.view);
+    this.history(undo);
   }
 
   redo(): void {
-    if (this.activeId !== null) redo(this.view);
+    this.history(redo);
+  }
+
+  private history(command: typeof undo): void {
+    const binary = this.activeBinary;
+    if (binary !== null) {
+      const target = this.hexTarget(binary);
+      command({ state: target.state, dispatch: (transaction) => target.apply(transaction) });
+    } else if (this.activeId !== null) {
+      command(this.view);
+    }
   }
 
   find(): void {
-    if (this.activeId !== null) openSearchPanel(this.view);
+    if (this.activeBinary !== null) this.hex.focusFind();
+    else if (this.activeId !== null) openSearchPanel(this.view);
   }
 
   goToLine(): void {
-    if (this.activeId !== null) gotoLine(this.view);
+    if (this.activeBinary !== null) this.hex.focusGoTo();
+    else if (this.activeId !== null) gotoLine(this.view);
   }
 
   focus(): void {
-    this.view.focus();
+    if (this.activeBinary !== null) this.hex.focus();
+    else this.view.focus();
   }
 
   // ------------------------------------------------------------ internal --
@@ -607,7 +710,7 @@ export class EditorHost implements EditorPort, SettingsTarget {
 
   /** Applies a transaction to a tab whether or not it is the one on screen. */
   private applyTransaction(id: string, spec: TransactionSpec): void {
-    if (id === this.activeId) {
+    if (id === this.activeId && !this.docs.get(id)?.binary) {
       this.view.dispatch(spec);
       return;
     }
@@ -626,12 +729,18 @@ export class EditorHost implements EditorPort, SettingsTarget {
   /** Applies effects to every tab, on screen or not. */
   private reconfigureAll(effects: StateEffect<unknown>[]): void {
     // The view only holds tab states, so updating every tab covers it.
-    for (const id of this.docs.keys()) this.applyTransaction(id, { effects });
+    for (const [id, doc] of this.docs) {
+      if (!doc.binary) this.applyTransaction(id, { effects });
+    }
   }
 
   private stashActive(): void {
     const active = this.activeId === null ? undefined : this.docs.get(this.activeId);
     if (!active) return;
+    if (active.binary) {
+      active.scrollAnchor = this.hex.topOffset;
+      return;
+    }
     active.state = this.view.state;
     active.scrollAnchor = this.topVisiblePos();
   }
@@ -648,7 +757,8 @@ export class EditorHost implements EditorPort, SettingsTarget {
   }
 
   private stateOf(id: string): EditorState {
-    return id === this.activeId ? this.view.state : this.doc(id).state;
+    const doc = this.docs.get(id);
+    return id === this.activeId && !doc?.binary ? this.view.state : this.doc(id).state;
   }
 
   private doc(id: string): Doc {

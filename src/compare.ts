@@ -380,7 +380,13 @@ export class Compare {
     // Keep Windows line endings if the file used them.
     const text =
       detectLineEnding(local) === "\r\n" ? outcome.text.replace(/\n/g, "\r\n") : outcome.text;
-    await this.deps.backend.writeFile(request.merged, text);
+    // In the encoding the file being merged has.
+    const merged = await this.deps.backend.readFile(request.merged).catch(() => null);
+    const format =
+      merged?.encoding === undefined
+        ? undefined
+        : { encoding: merged.encoding, bom: merged.bom ?? false };
+    await this.deps.backend.writeFile(request.merged, text, format);
     return true;
   }
 

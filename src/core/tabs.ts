@@ -1,4 +1,5 @@
 import type { DiskTracked } from "./disk";
+import { PLAIN, type TextFormat } from "./encodings";
 import type { MarkdownMode } from "./markdown";
 import type { FileVersion } from "./types";
 
@@ -10,6 +11,8 @@ export interface Tab extends DiskTracked {
   /** An old version of a file: read-only, with no `path` of its own. */
   readonly version: FileVersion | null;
   markdownMode: MarkdownMode;
+  /** What the file is read and written as. */
+  format: TextFormat;
 }
 
 export type TabPatch = Partial<Omit<Tab, "id">>;
@@ -21,6 +24,7 @@ export interface NewTab {
   diskModified?: number | null;
   version?: FileVersion | null;
   markdownMode?: MarkdownMode | null;
+  format?: TextFormat;
 }
 
 /** Ordered list of tabs plus which one is active. Pure state, no I/O. */
@@ -62,6 +66,7 @@ export class TabList {
       deleted: false,
       version: spec.version ?? null,
       markdownMode: spec.markdownMode ?? "source",
+      format: spec.format ?? PLAIN,
     };
     this.tabs.push(tab);
     this.activeTabId ??= id;

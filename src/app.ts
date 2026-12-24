@@ -3,12 +3,14 @@
 // `ports.ts`, so it runs unchanged in tests with fakes.
 
 import { diskStatus } from "./core/disk";
+import { BINARY, formatLabel, PLAIN, type TextFormat, UTF_8 } from "./core/encodings";
 import type { MarkdownMode } from "./core/markdown";
 import { SessionPersister } from "./core/persister";
 import { type Tab, TabList, type TabPatch } from "./core/tabs";
 import { basename, errorMessage, joinPath, TITLE_SCAN, tabTitle, versionTitle } from "./core/text";
 import {
   DEFAULT_WORKSPACE,
+  type FileContents,
   type FileVersion,
   MANIFEST_VERSION,
   type Manifest,
@@ -108,6 +110,7 @@ export class App {
         diskModified: tab.diskModified,
         version,
         markdownMode: tab.markdownMode ?? null,
+        format: formatOf(tab),
       });
       this.deps.editor.open(
         tab.id,
@@ -115,6 +118,7 @@ export class App {
         fileName(version?.path ?? tab.path),
         { selection: tab.selection, scrollAnchor: tab.scrollAnchor },
         version !== null,
+        tab.encoding === BINARY,
       );
     }
     this.workspaceState = session.workspace;
@@ -190,7 +194,7 @@ export class App {
   }
 
   newTab(): void {
-    this.addTab(null, "", null);
+    this.addTab(null, "", null, PLAIN);
   }
 
   /** Shows an old version of a file in a read-only tab, opening it once. */
@@ -265,7 +269,7 @@ export class App {
         this.activate(raced.id);
       } else {
         const replaceable = this.blankActiveTab();
-        this.addTab(path, file.content, file.modified);
+        this.addTab(path, file.content, file.modified, formatOf(file));
         if (replaceable) this.removeTab(replaceable);
       }
     }
@@ -293,7 +297,7 @@ export class App {
 
   private async saveCopy(id: string, path: string): Promise<boolean> {
     try {
-      await this.deps.backend.writeFile(path, this.deps.editor.getText(id));
+      await this.write(path, this.deps.editor.getText(id), this.formatFor(id));
     } catch (error) {
       this.reportError(error);
       return false;
@@ -301,6 +305,95 @@ export class App {
     for (const listener of this.savedListeners) listener(path);
     await this.openPath(path);
     return true;
+  }
+
+  // ------------------------------------------------------------ formats --
+
+  /** What the active tab's file is read and written as; `null` with no tab. */
+  get activeFormat(): TextFormat | null {
+    return this.tabs.active?.format ?? null;
+  }
+
+  /**
+   * Reads the active tab's file again: as `encoding` (`binary` for the hex
+   * editor), or however it is best read.
+   */
+  async reopen(encoding?: string): Promise<void> {
+    const tab = this.tabs.active;
+    if (!tab || tab.version) return;
+    if (tab.path === null) {
+      void this.deps.dialogs.showInfo("This tab has not been saved to a file yet.");
+      return;
+    }
+    const { id, path } = tab;
+    if (tab.dirty && !(await this.deps.dialogs.confirmDiscard(this.titleOf(tab)))) return;
+    let file;
+    try {
+      file = await this.deps.backend.readFile(path, encoding);
+    } catch (error) {
+      this.reportError(error);
+      return;
+    }
+    if (this.tabs.get(id)?.path !== path) return;
+    this.reload(id, file);
+    this.updateTab(id, { dirty: false, deleted: false, diskModified: file.modified });
+    this.persister.contentChanged(id);
+    this.persister.stateChanged();
+  }
+
+  /** Saves the active tab in `format`, which it keeps from then on. */
+  async saveWithEncoding(format: TextFormat): Promise<void> {
+    const tab = this.tabs.active;
+    if (!tab || tab.version) return;
+    if (tab.format.encoding === BINARY) {
+      void this.deps.dialogs.showInfo("Reopen the file as text before choosing its encoding.");
+      return;
+    }
+    const before = tab.format;
+    this.updateTab(tab.id, { format: { encoding: format.encoding, bom: format.bom } });
+    this.persister.stateChanged();
+    // An unsaved tab is written that way when it gets a file.
+    if (tab.path !== null && !(await this.writeTab(tab.id, tab.path))) {
+      if (this.tabs.get(tab.id)) this.updateTab(tab.id, { format: before });
+    }
+  }
+
+  private formatFor(id: string): TextFormat {
+    return this.tabs.get(id)?.format ?? PLAIN;
+  }
+
+  private write(
+    path: string,
+    contents: string,
+    format: TextFormat,
+  ): Promise<{ modified: number | null }> {
+    const plain = format.encoding === UTF_8 && !format.bom;
+    return this.deps.backend.writeFile(path, contents, plain ? undefined : format);
+  }
+
+  /** Puts a file read afresh into its tab, which may change between text and bytes. */
+  private reload(id: string, file: FileContents): void {
+    const tab = this.tabs.get(id);
+    if (!tab) return;
+    const format = formatOf(file);
+    const switched = (tab.format.encoding === BINARY) !== (format.encoding === BINARY);
+    this.tabs.update(id, { format });
+    if (!switched) {
+      this.deps.editor.replaceText(id, file.content);
+      return;
+    }
+    const active = this.tabs.activeId === id;
+    this.deps.editor.close(id);
+    this.deps.editor.open(
+      id,
+      file.content,
+      fileName(tab.path),
+      null,
+      false,
+      format.encoding === BINARY,
+    );
+    if (active) this.deps.editor.show(id);
+    for (const listener of this.openedListeners) listener(this.describe(tab));
   }
 
   /** Saves every tab with unsaved changes that has a file. */
@@ -398,7 +491,11 @@ export class App {
     if (path === null || path === undefined) return;
     let file;
     try {
-      file = await this.deps.backend.readFile(path);
+      // As before, unless the file can no longer be read that way.
+      const { encoding } = this.formatFor(id);
+      file = await this.deps.backend
+        .readFile(path, encoding)
+        .catch(() => this.deps.backend.readFile(path));
     } catch (error) {
       console.warn(`cannot reload ${path}`, error);
       return;
@@ -410,7 +507,7 @@ export class App {
     if (file.content === this.deps.editor.getText(id)) {
       this.updateTab(id, { ...synced, dirty: false });
     } else if (!tab.dirty || (await this.deps.dialogs.confirmReload(tabTitle(path)))) {
-      this.deps.editor.replaceText(id, file.content);
+      this.reload(id, file);
       this.updateTab(id, { ...synced, dirty: false });
     } else {
       // Keep the user's version; saving it will overwrite the file.
@@ -421,9 +518,15 @@ export class App {
 
   // ----------------------------------------------------------- internal --
 
-  private addTab(path: string | null, content: string, diskModified: number | null): void {
-    const tab = this.tabs.add({ path, dirty: false, diskModified });
-    this.deps.editor.open(tab.id, content, fileName(path), null);
+  private addTab(
+    path: string | null,
+    content: string,
+    diskModified: number | null,
+    format: TextFormat,
+  ): void {
+    const tab = this.tabs.add({ path, dirty: false, diskModified, format });
+    const binary = format.encoding === BINARY;
+    this.deps.editor.open(tab.id, content, fileName(path), null, false, binary);
     this.activate(tab.id);
     for (const listener of this.openedListeners) {
       listener(this.describe(tab));
@@ -457,7 +560,8 @@ export class App {
       title: this.titleOf(tab),
       path,
       documentPath,
-      fileName: fileName(documentPath),
+      // Bytes have no language, so nothing treats them as Markdown.
+      fileName: tab.format.encoding === BINARY ? null : fileName(documentPath),
       markdownMode: tab.markdownMode,
     };
     return version ? { ...described, readOnly: true } : described;
@@ -478,7 +582,7 @@ export class App {
     const contents = this.deps.editor.getText(id);
     let written;
     try {
-      written = await this.deps.backend.writeFile(path, contents);
+      written = await this.write(path, contents, this.formatFor(id));
     } catch (error) {
       this.reportError(error);
       return false;
@@ -518,6 +622,8 @@ export class App {
         diskModified: tab.diskModified,
         ...(tab.version && { version: tab.version }),
         ...(tab.markdownMode !== "source" && { markdownMode: tab.markdownMode }),
+        ...(tab.format.encoding !== UTF_8 && { encoding: tab.format.encoding }),
+        ...(tab.format.bom && { bom: true }),
         ...this.deps.editor.getViewState(tab.id),
       })),
     };
@@ -554,7 +660,11 @@ export class App {
 
   private renderStatus(): void {
     const id = this.tabs.activeId;
-    this.deps.statusBar.render(id === null ? null : this.deps.editor.getStatus(id));
+    const status = id === null ? null : this.deps.editor.getStatus(id);
+    const format = this.activeFormat;
+    this.deps.statusBar.render(
+      status && format ? { ...status, encoding: formatLabel(format) } : status,
+    );
   }
 
   private reportError(error: unknown): void {
@@ -566,6 +676,10 @@ function tooltipOf(tab: Readonly<Tab>): string {
   if (tab.version) return `${tab.version.path} at ${tab.version.rev} (read-only)`;
   if (tab.path === null) return tabTitle(null);
   return `${tab.path}${tab.deleted ? " (deleted)" : ""}`;
+}
+
+function formatOf(file: { encoding?: string | null; bom?: boolean }): TextFormat {
+  return { encoding: file.encoding ?? UTF_8, bom: file.bom ?? false };
 }
 
 function fileName(path: string | null): string | null {

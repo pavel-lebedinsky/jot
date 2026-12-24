@@ -31,9 +31,9 @@ export const tauriBackend: Backend = {
   restoreSession: () => invoke<RestoredSession>("restore_session"),
   saveBuffer: (id, contents) => invoke("save_buffer", { id, contents }),
   saveManifest: (manifest: Manifest) => invoke("save_manifest", { manifest }),
-  readFile: (path) => invoke<FileContents>("read_file", { path }),
-  writeFile: (path, contents) =>
-    invoke<{ modified: number | null }>("write_file", { path, contents }),
+  readFile: (path, encoding) => invoke<FileContents>("read_file", { path, encoding }),
+  writeFile: (path, contents, format) =>
+    invoke<{ modified: number | null }>("write_file", { path, contents, ...format }),
   createFile: (path) => invoke("create_file", { path }),
   statFiles: (paths) => invoke<(number | null)[]>("stat_files", { paths }),
   isDirectory: (path) => invoke<boolean>("is_directory", { path }),

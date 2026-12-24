@@ -195,6 +195,111 @@ input {
   min-height: 0;
 }
 
+/* -------------------------------------------------------- hex editor -- */
+
+.hex-view {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  background: var(--bg);
+  color: var(--text);
+}
+
+.hex-view[hidden] {
+  display: none;
+}
+
+.hex-toolbar {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-height: var(--toolbar-height);
+  padding: 0 8px;
+  background: var(--chrome-bg);
+  border-bottom: 1px solid var(--border);
+}
+
+.hex-toolbar .find-box {
+  width: 220px;
+  padding-right: 8px;
+}
+
+.hex-toolbar .find-count {
+  flex: 1;
+}
+
+.hex-scroll {
+  flex: 1;
+  overflow: auto;
+  outline: none;
+  cursor: text;
+}
+
+.hex-rows {
+  position: relative;
+  font-family: var(--editor-font);
+  font-size: 13px;
+  white-space: pre;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.hex-row {
+  position: absolute;
+  left: 0;
+  display: flex;
+  gap: 3ch;
+  height: 20px;
+  padding: 0 12px;
+  line-height: 20px;
+}
+
+.hex-offset {
+  color: var(--text-muted);
+}
+
+.hex-bytes span {
+  display: inline-block;
+  width: 2ch;
+  margin-right: 1ch;
+}
+
+/* A wider gap in the middle of the row. */
+.hex-bytes span:nth-child(8) {
+  margin-right: 2ch;
+}
+
+.hex-text span {
+  display: inline-block;
+  width: 1ch;
+}
+
+.hex-selected {
+  background: var(--selected-bg);
+}
+
+.hex-scroll:focus .hex-cursor,
+.hex-cursor {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.hex-shadow {
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+/* Half typed: the next digit completes the byte. */
+.hex-low {
+  text-decoration: underline;
+}
+
+.status-encoding:hover {
+  text-decoration: underline;
+}
+
 /* ----------------------------------------------------------- minimap -- */
 
 /* The text stops short of the map, and the map short of the scrollbar, which

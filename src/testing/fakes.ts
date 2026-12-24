@@ -213,6 +213,8 @@ export class FakeEditor implements EditorPort {
 
   /** The tabs opened read-only. */
   readonly readOnly = new Set<string>();
+  /** The tabs in the hex editor. */
+  readonly binary = new Set<string>();
 
   open(
     id: string,
@@ -220,8 +222,11 @@ export class FakeEditor implements EditorPort {
     fileName: string | null,
     view: ViewState | null,
     readOnly = false,
+    binary = false,
   ): void {
     if (readOnly) this.readOnly.add(id);
+    if (binary) this.binary.add(id);
+    else this.binary.delete(id);
     this.texts.set(id, content);
     this.fileNames.set(id, fileName);
     this.views.set(id, view ?? { selection: { anchor: 0, head: 0 }, scrollAnchor: 0 });

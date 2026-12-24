@@ -12,6 +12,7 @@ use super::{
     locate,
     runner::{Git, run},
 };
+use crate::encoding;
 use crate::error::{AppError, Result};
 
 /// The empty tree: what the first commit is compared against.
@@ -372,13 +373,15 @@ pub fn show_file(folder: &Path, rev: &str, path: &str) -> Result<Option<String>>
     if !exists(folder, &object) {
         return Ok(None);
     }
-    match Git::new(folder).arg("show").revisions([object]).text() {
-        Ok(text) => Ok(Some(text)),
-        Err(AppError::NotUtf8 { .. }) => Err(AppError::Unavailable(format!(
+    // Old versions are in whatever encoding the file had then.
+    let bytes = Git::new(folder).arg("show").revisions([object]).bytes()?;
+    let decoded = encoding::detect(&bytes);
+    if decoded.encoding == encoding::BINARY {
+        return Err(AppError::Unavailable(format!(
             "{path} is a binary file at {rev}"
-        ))),
-        Err(error) => Err(error),
+        )));
     }
+    Ok(Some(decoded.content))
 }
 
 /// The empty tree's id, in the repository's own hash (SHA-1 or SHA-256).

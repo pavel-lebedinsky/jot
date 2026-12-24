@@ -45,6 +45,7 @@ import { Picker } from "./ui/picker";
 import { BLOCK_STYLES, MarkdownBar } from "./ui/markdownbar";
 import { PreviewView } from "./ui/previewview";
 import { Sidebar } from "./ui/sidebar";
+import { Formats } from "./formats";
 import { StatusBar } from "./ui/statusbar";
 import { CompareView } from "./ui/compareview";
 import { TabBar } from "./ui/tabbar";
@@ -86,6 +87,12 @@ async function main(): Promise<void> {
   const statusBar = new StatusBar(element("status"), {
     onBranchClick: () => void branches.showPopup(),
     onProgressClick: () => void remote.cancel(),
+    onEncodingClick: () =>
+      void tauriContextMenu.show([
+        { label: "Reopen with Encoding…", action: () => void formats.reopen() },
+        { label: "Save with Encoding…", action: () => void formats.save() },
+        { label: "Toggle Hex Editor", action: () => void formats.toggleHex() },
+      ]),
   });
   const app = new App({
     backend,
@@ -325,7 +332,9 @@ async function main(): Promise<void> {
       setSummary: (summary) => statusBar.setGitSummary(summary),
     },
   });
+  const formats = new Formats({ app, picker, dialogs });
   const handlers = createCommandHandlers({
+    formats,
     compare,
     branches,
     remote,

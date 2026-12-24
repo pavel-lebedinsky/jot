@@ -29,6 +29,7 @@ describe("TabList", () => {
       deleted: false,
       version: null,
       markdownMode: "source",
+      format: { encoding: "UTF-8", bom: false },
     });
     expect(() => tabs.add({ id: "restored", path: null, dirty: false })).toThrow(/duplicate/);
   });

@@ -25,6 +25,20 @@ but not yet released.
 | Reveal the current file in Finder                                                                   | File menu                                              |
 | Open from Finder ("Open With"), the Dock icon, drag and drop onto the window, or `open -a Jot file` | —                                                      |
 
+### Encodings and binary files
+
+Jot detects a file's encoding when it opens it: Unicode (UTF-8, UTF-16, UTF-32, with or without a
+byte-order mark), the Windows, ISO 8859, KOI8, Mac and DOS code pages, and Japanese, Chinese and
+Korean encodings. The status bar shows it; click it (or use the File menu) to **Reopen with
+Encoding** if the guess is wrong, or **Save with Encoding** to convert. A file is saved as it was
+read. It is opened as text only if writing that text back gives the same bytes, and a save that
+would lose a character is refused.
+
+A file that is not text opens in the **hex editor**: offsets, bytes and characters. Type hex
+digits (or characters, after **Tab**) over the bytes, press **Insert** to insert instead, and
+**Delete** or **Backspace** to remove. **Cmd+F** finds hex bytes or text, **Cmd+L** goes to an
+offset. **File → Toggle Hex Editor** switches any file.
+
 ### Minimap
 
 A small picture of the file sits to the right of the editor, with syntax colours, search matches,
@@ -456,7 +470,8 @@ src-tauri/src/           Backend (Rust)
   session.rs             A window's session store: manifest + per-tab unsaved buffers
   windows.rs             Windows: which are open, closed, or folder workspaces; creating them
   dock.rs                The Dock icon's menu (macOS; the only module allowed `unsafe`)
-  files.rs               UTF-8 reads with a size limit and file times; atomic writes
+  files.rs               Reading in any encoding or as bytes, size limits and file times; atomic writes
+  encoding.rs            Detecting, decoding and encoding text; bytes for binary files
   recent.rs              The recently opened folders behind File → Open Recent
   workspace.rs           Folder listing for the tree and Go to File (honours .gitignore)
   search.rs              Find in Files
@@ -504,8 +519,8 @@ shortcuts and the command palette cannot drift apart.
 
 ## Known limitations / next steps
 
-- Only UTF-8 text is supported; files over 64 MB are refused, and Find in Files skips files
-  over 4 MB and stops after 5,000 matches.
+- Text files up to 64 MB and binary files up to 16 MB. Git change markers and blame compare
+  text, so blame shows every line of a non-UTF-8 file as changed. EBCDIC is not supported.
 - One folder per window; the same file open in two windows is not kept in sync between them.
 - `jot diff` / `jot merge` from the command line are not available on Windows yet.
 - No replace in files, no Git integration, no language-server features (go to definition,

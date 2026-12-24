@@ -120,7 +120,7 @@ fn build_regex(query: &SearchQuery) -> Result<Regex> {
         .map_err(|err| AppError::InvalidPattern(err.to_string()))
 }
 
-/// The file as text, or `None` if it is too large, binary or not UTF-8.
+/// The file as text in any encoding, or `None` if it is too large or binary.
 fn read_searchable(path: &Path, max_bytes: u64) -> Option<String> {
     if fs::metadata(path).ok()?.len() > max_bytes {
         return None;
@@ -129,7 +129,8 @@ fn read_searchable(path: &Path, max_bytes: u64) -> Option<String> {
     if bytes.iter().take(8192).any(|&byte| byte == 0) {
         return None;
     }
-    String::from_utf8(bytes).ok()
+    let decoded = crate::encoding::detect(&bytes);
+    (decoded.encoding != crate::encoding::BINARY).then_some(decoded.content)
 }
 
 /// Matches in `text`, at most `limit` of them. Returns the per-line results,

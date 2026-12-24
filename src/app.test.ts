@@ -542,3 +542,56 @@ describe("App", () => {
     expect(active.at(-1)).toBe("/p/b.txt");
   });
 });
+
+describe("files that are not plain UTF-8", () => {
+  let backend: FakeBackend;
+  let editor: FakeEditor;
+  let app: App;
+
+  beforeEach(async () => {
+    backend = new FakeBackend();
+    editor = new FakeEditor();
+    app = new App({
+      backend,
+      editor,
+      dialogs: fakeDialogs(),
+      tabBar: { render: () => {} },
+      statusBar: { render: () => {} },
+      window: { setTitle: () => {} },
+    });
+    editor.onChange = (id) => app.onTextChanged(id);
+    await app.start();
+  });
+
+  const file = (encoding: string, content = "text") => ({ content, modified: 1, encoding });
+
+  it("are saved as they were read, and remembered in the session", async () => {
+    backend.files.set("/a", file("windows-1251"));
+    const write = vi.spyOn(backend, "writeFile");
+    await app.openPath("/a");
+    await app.save();
+    expect(write).toHaveBeenLastCalledWith("/a", "text", { encoding: "windows-1251", bom: false });
+    await app.flush();
+    expect(backend.manifests.at(-1)?.tabs.at(-1)?.encoding).toBe("windows-1251");
+  });
+
+  it("open in the hex editor when binary, and switch back to text", async () => {
+    backend.files.set("/b", file("binary", "\0\x01"));
+    await app.openPath("/b");
+    const id = app.activeTab?.id ?? "";
+    expect(editor.binary.has(id)).toBe(true);
+    expect(app.activeTab?.fileName).toBeNull();
+    backend.files.set("/b", file("UTF-8"));
+    await app.reopen("UTF-8");
+    expect(editor.binary.has(id)).toBe(false);
+    expect(app.activeFormat?.encoding).toBe("UTF-8");
+  });
+
+  it("keep their encoding if saving in another fails", async () => {
+    backend.files.set("/c", file("UTF-8"));
+    await app.openPath("/c");
+    backend.writeFile = () => Promise.reject(new Error("no such character"));
+    await app.saveWithEncoding({ encoding: "windows-1251", bom: false });
+    expect(app.activeFormat?.encoding).toBe("UTF-8");
+  });
+});

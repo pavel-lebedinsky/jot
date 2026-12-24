@@ -40,6 +40,9 @@ pub enum AppError {
     #[error("{0}")]
     Unavailable(String),
 
+    #[error("{0}")]
+    Encoding(String),
+
     #[error("window error: {0}")]
     Window(#[from] tauri::Error),
 }
@@ -57,6 +60,7 @@ impl AppError {
             Self::Task(_) => "task",
             Self::InvalidPattern(_) => "invalidPattern",
             Self::Unavailable(_) => "unavailable",
+            Self::Encoding(_) => "encoding",
             Self::Window(_) => "window",
         }
     }

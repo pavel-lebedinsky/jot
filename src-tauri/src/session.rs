@@ -21,6 +21,7 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 
+use crate::encoding::UTF_8;
 use crate::git;
 use crate::{
     error::{AppError, IoResultExt, Result},
@@ -60,6 +61,11 @@ pub struct TabRecord {
     pub version: Option<FileVersion>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub markdown_mode: Option<MarkdownMode>,
+    /// The file's encoding (or `binary`) when it is not plain UTF-8.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub encoding: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub bom: bool,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -159,6 +165,8 @@ pub struct RestoredTab {
     pub disk_modified: Option<u64>,
     pub version: Option<FileVersion>,
     pub markdown_mode: Option<MarkdownMode>,
+    pub encoding: Option<String>,
+    pub bom: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
@@ -281,19 +289,30 @@ impl SessionStore {
                 disk_modified: None,
                 version: Some(version),
                 markdown_mode: tab.markdown_mode,
+                encoding: None,
+                bom: false,
             });
         }
         // A dirty tab keeps the file time its edits started from, so a
         // change made while Jot was closed is still noticed.
+        let mut format = (tab.encoding.clone(), tab.bom);
         let (content, dirty, disk_modified) = match (buffered, &tab.path) {
             (Some(content), _) => (content, true, tab.disk_modified),
-            (None, Some(path)) => match files::read_text(path) {
-                Ok(file) => (file.content, false, file.modified),
-                Err(err) => {
-                    log::warn!("skipping tab: {err}");
-                    return None;
+            (None, Some(path)) => {
+                // As it was read before, if the file still allows that.
+                let read = files::read(path, Some(tab.encoding.as_deref().unwrap_or(UTF_8)))
+                    .or_else(|_| files::read_text(path));
+                match read {
+                    Ok(file) => {
+                        format = (Some(file.encoding).filter(|name| name != UTF_8), file.bom);
+                        (file.content, false, file.modified)
+                    }
+                    Err(err) => {
+                        log::warn!("skipping tab: {err}");
+                        return None;
+                    }
                 }
-            },
+            }
             (None, None) => (String::new(), false, None),
         };
         Some(RestoredTab {
@@ -306,6 +325,8 @@ impl SessionStore {
             disk_modified,
             version: None,
             markdown_mode: tab.markdown_mode,
+            encoding: format.0,
+            bom: format.1,
         })
     }
 
@@ -330,6 +351,8 @@ impl SessionStore {
                     disk_modified: None,
                     version: None,
                     markdown_mode: None,
+                    encoding: None,
+                    bom: false,
                 })
             })
             .collect();
@@ -463,6 +486,8 @@ mod tests {
             disk_modified: None,
             version: None,
             markdown_mode: None,
+            encoding: None,
+            bom: false,
         }
     }
 
@@ -738,6 +763,8 @@ mod tests {
             scroll_anchor: None,
             disk_modified: None,
             markdown_mode: None,
+            encoding: None,
+            bom: false,
             version: Some(FileVersion {
                 root: repo.path().to_path_buf(),
                 rev: "HEAD".into(),
@@ -755,5 +782,25 @@ mod tests {
         assert_eq!(restored.tabs.len(), 1, "a version that is gone is dropped");
         assert_eq!(restored.tabs[0].content, "old\n");
         assert_eq!(restored.tabs[0].version, manifest.tabs[0].version);
+    }
+
+    #[test]
+    fn restores_a_file_in_the_encoding_it_was_open_with() {
+        let files = tempfile::tempdir().unwrap();
+        let path = files.path().join("a.txt");
+        fs::write(&path, [0xC0, 0xC1]).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let store = SessionStore::new(dir.path());
+        let record = TabRecord {
+            encoding: Some("windows-1251".into()),
+            ..tab("t1", Some(&path), false)
+        };
+        store
+            .save_manifest(&manifest(vec![record], Some("t1")))
+            .unwrap();
+
+        let restored = &store.restore().tabs[0];
+        assert_eq!(restored.content, "АБ");
+        assert_eq!(restored.encoding.as_deref(), Some("windows-1251"));
     }
 }

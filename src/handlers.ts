@@ -1,3 +1,4 @@
+import type { Formats } from "./formats";
 // What each command does. Kept apart from `commands.ts` (the list of ids and
 // titles) so the list has no dependencies and the wiring is in one place.
 
@@ -22,6 +23,7 @@ export interface HandlerDeps {
   workspace: Workspace;
   preferences: Preferences;
   markdown: Markdown;
+  formats: Formats;
   editor: EditorPort;
   picker: PickerPort;
   backend: Pick<
@@ -49,6 +51,9 @@ export function createCommandHandlers(deps: HandlerDeps): CommandHandlers {
       await app.saveAs();
     },
     save_all: () => app.saveAll(),
+    reopen_with_encoding: () => deps.formats.reopen(),
+    save_with_encoding: () => deps.formats.save(),
+    toggle_hex: () => deps.formats.toggleHex(),
     reveal_file: async () => {
       const path = app.activePath ?? workspace.folder;
       if (path === null) return;

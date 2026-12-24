@@ -1,3 +1,4 @@
+import type { TextFormat } from "./core/encodings";
 // The interfaces controllers depend on. Tauri and the DOM implement them in
 // production (`platform/`, `ui/`); tests implement them with fakes.
 
@@ -26,8 +27,14 @@ export interface Backend {
   restoreSession(): Promise<RestoredSession>;
   saveBuffer(id: string, contents: string): Promise<void>;
   saveManifest(manifest: Manifest): Promise<void>;
-  readFile(path: string): Promise<FileContents>;
-  writeFile(path: string, contents: string): Promise<{ modified: number | null }>;
+  /** Reads as `encoding` (failing if that would lose bytes); without it, detects. */
+  readFile(path: string, encoding?: string): Promise<FileContents>;
+  /** Writes in `format`, UTF-8 if none; rejects a character it cannot hold. */
+  writeFile(
+    path: string,
+    contents: string,
+    format?: TextFormat,
+  ): Promise<{ modified: number | null }>;
   /** Creates an empty file; rejects if the path already exists. */
   createFile(path: string): Promise<void>;
   /** Modification times, `null` for files that do not exist. */
@@ -167,6 +174,10 @@ export interface StatusInfo {
   language: string | null;
   lineEnding: "LF" | "CRLF";
   indent: string;
+  /** What the file is read and written as. */
+  encoding?: string;
+  /** Set for a file edited as bytes. */
+  hex?: { offset: number; length: number; insert: boolean };
 }
 
 export interface EditorPort {
@@ -176,6 +187,8 @@ export interface EditorPort {
     fileName: string | null,
     view: ViewState | null,
     readOnly?: boolean,
+    /** Edit the text as bytes, one character standing for each. */
+    binary?: boolean,
   ): void;
   show(id: string): void;
   close(id: string): void;

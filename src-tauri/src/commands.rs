@@ -48,8 +48,8 @@ where
 }
 
 #[tauri::command]
-pub async fn read_file(path: PathBuf) -> Result<FileContents> {
-    blocking(move || files::read_text(&path)).await
+pub async fn read_file(path: PathBuf, encoding: Option<String>) -> Result<FileContents> {
+    blocking(move || files::read(&path, encoding.as_deref())).await
 }
 
 #[derive(Serialize)]
@@ -59,9 +59,19 @@ pub struct WriteResult {
 }
 
 #[tauri::command]
-pub async fn write_file(path: PathBuf, contents: String) -> Result<WriteResult> {
+pub async fn write_file(
+    path: PathBuf,
+    contents: String,
+    encoding: Option<String>,
+    bom: Option<bool>,
+) -> Result<WriteResult> {
     blocking(move || {
-        files::write_text_atomic(&path, &contents)?;
+        files::write_encoded(
+            &path,
+            &contents,
+            encoding.as_deref().unwrap_or(crate::encoding::UTF_8),
+            bom.unwrap_or(false),
+        )?;
         Ok(WriteResult {
             modified: files::modified_time(&path),
         })

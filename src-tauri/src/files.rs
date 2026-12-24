@@ -9,42 +9,84 @@ use std::{
 
 use serde::Serialize;
 
-use crate::error::{AppError, IoResultExt, Result};
+use crate::{
+    encoding::{self, BINARY},
+    error::{AppError, IoResultExt, Result},
+};
 
 /// Files above this size are refused rather than loaded into the editor.
 pub const MAX_TEXT_FILE_BYTES: u64 = 64 * 1024 * 1024;
+/// The same for files edited as bytes, which the hex editor draws by row.
+pub const MAX_BINARY_FILE_BYTES: u64 = 16 * 1024 * 1024;
 
-/// A text file's contents and its modification time, which later tells us
-/// whether something else changed the file.
+/// A file's contents and its modification time, which later tells us whether
+/// something else changed the file.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FileContents {
+    /// The text; for a binary file, one character per byte.
     pub content: String,
     /// Milliseconds since the Unix epoch, if the platform reports it.
     pub modified: Option<u64>,
+    /// The encoding the text was read with, or `binary`.
+    pub encoding: String,
+    pub bom: bool,
 }
 
+/// Reads `path` as text in the likeliest encoding, or as bytes.
 pub fn read_text(path: &Path) -> Result<FileContents> {
-    read_text_with_limit(path, MAX_TEXT_FILE_BYTES)
+    read(path, None)
 }
 
-pub fn read_text_with_limit(path: &Path, limit: u64) -> Result<FileContents> {
+/// Reads `path` as `wanted` (an encoding's name or `binary`); `None` detects.
+pub fn read(path: &Path, wanted: Option<&str>) -> Result<FileContents> {
     let meta = fs::metadata(path).at(path)?;
-    if meta.len() > limit {
+    check_size(path, meta.len(), MAX_TEXT_FILE_BYTES)?;
+    let bytes = fs::read(path).at(path)?;
+    let decoded = match wanted {
+        None => encoding::detect(&bytes),
+        Some(name) => encoding::decode_as(&bytes, name).ok_or_else(|| {
+            AppError::Encoding(format!(
+                "{} cannot be read as {name} without losing data",
+                path.display()
+            ))
+        })?,
+    };
+    if decoded.encoding == BINARY {
+        check_size(path, meta.len(), MAX_BINARY_FILE_BYTES)?;
+    }
+    Ok(FileContents {
+        content: decoded.content,
+        modified: modified_ms(&meta),
+        encoding: decoded.encoding,
+        bom: decoded.bom,
+    })
+}
+
+fn check_size(path: &Path, size: u64, limit: u64) -> Result<()> {
+    if size > limit {
         return Err(AppError::TooLarge {
             path: path.to_path_buf(),
-            size: meta.len(),
+            size,
             limit,
         });
     }
-    let bytes = fs::read(path).at(path)?;
-    let content = String::from_utf8(bytes).map_err(|_| AppError::NotUtf8 {
-        path: path.to_path_buf(),
+    Ok(())
+}
+
+/// Writes `content` in the encoding the file was read with.
+pub fn write_encoded(path: &Path, content: &str, name: &str, bom: bool) -> Result<()> {
+    let bytes = encoding::encode(content, name, bom).map_err(|error| {
+        AppError::Encoding(match error {
+            encoding::EncodeError::Missing(char) => format!(
+                "{} was not saved: {name} has no character \u{201c}{char}\u{201d} (U+{:04X}). Save it with another encoding, such as UTF-8.",
+                path.display(),
+                u32::from(char)
+            ),
+            encoding::EncodeError::Unknown => format!("unknown encoding: {name}"),
+        })
     })?;
-    Ok(FileContents {
-        content,
-        modified: modified_ms(&meta),
-    })
+    write_atomic(path, &bytes)
 }
 
 /// The modification time of `path`, or `None` if it does not exist (or the
@@ -75,6 +117,10 @@ pub fn create_new(path: &Path) -> Result<()> {
 }
 
 pub fn write_text_atomic(path: &Path, contents: &str) -> Result<()> {
+    write_atomic(path, contents.as_bytes())
+}
+
+pub fn write_atomic(path: &Path, contents: &[u8]) -> Result<()> {
     let target = resolve_write_target(path)?;
     let dir = match target.parent() {
         Some(parent) if !parent.as_os_str().is_empty() => parent,
@@ -86,7 +132,7 @@ pub fn write_text_atomic(path: &Path, contents: &str) -> Result<()> {
         .suffix(".tmp")
         .tempfile_in(dir)
         .at(dir)?;
-    tmp.write_all(contents.as_bytes()).at(&target)?;
+    tmp.write_all(contents).at(&target)?;
     tmp.as_file().sync_all().at(&target)?;
     if let Ok(meta) = fs::metadata(&target) {
         tmp.as_file()
@@ -129,23 +175,42 @@ mod tests {
     }
 
     #[test]
-    fn rejects_non_utf8() {
+    fn reads_and_writes_other_encodings_and_binaries() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("a.bin");
-        fs::write(&path, [0xff, 0xfe, 0x00]).unwrap();
-        assert_eq!(read_text(&path).unwrap_err().kind(), "notUtf8");
+        let path = dir.path().join("a.txt");
+        fs::write(&path, [0xFF, 0xFE, b'h', 0, b'i', 0]).unwrap();
+        let file = read_text(&path).unwrap();
+        assert_eq!(
+            (file.content.as_str(), file.encoding.as_str(), file.bom),
+            ("hi", "UTF-16LE", true)
+        );
+        write_encoded(&path, "ho", &file.encoding, file.bom).unwrap();
+        assert_eq!(fs::read(&path).unwrap(), [0xFF, 0xFE, b'h', 0, b'o', 0]);
+
+        fs::write(&path, [0, 1, 0xFF]).unwrap();
+        let file = read_text(&path).unwrap();
+        assert_eq!(file.encoding, BINARY);
+        write_encoded(&path, &file.content, BINARY, false).unwrap();
+        assert_eq!(fs::read(&path).unwrap(), [0, 1, 0xFF]);
+    }
+
+    #[test]
+    fn leaves_the_file_alone_when_a_character_does_not_fit() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.txt");
+        fs::write(&path, "old").unwrap();
+        let err = write_encoded(&path, "Ω", "windows-1251", false).unwrap_err();
+        assert_eq!(err.kind(), "encoding");
+        assert_eq!(fs::read_to_string(&path).unwrap(), "old");
     }
 
     #[test]
     fn rejects_files_over_the_limit() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("big.txt");
-        fs::write(&path, "0123456789").unwrap();
         assert_eq!(
-            read_text_with_limit(&path, 5).unwrap_err().kind(),
+            check_size(Path::new("big"), 10, 5).unwrap_err().kind(),
             "tooLarge"
         );
-        assert!(read_text_with_limit(&path, 10).is_ok());
+        assert!(check_size(Path::new("big"), 10, 10).is_ok());
     }
 
     #[test]
