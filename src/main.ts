@@ -79,6 +79,8 @@ async function main(): Promise<void> {
   const editorIn = (pane: 0 | 1) =>
     new EditorHost(inPane(pane, ".editor"), {
       onTextChanged: (id) => app.onTextChanged(id),
+      onEdit: (id, changes, userEvent) => editor.edited(id, changes, userEvent),
+      onHistory: (id, redo) => editor.history(id, redo),
       onViewChanged: () => {
         app.onViewChanged();
         markdown.selectionChanged();

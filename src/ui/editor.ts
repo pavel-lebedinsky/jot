@@ -7,6 +7,7 @@ import { autocompletion, closeBrackets } from "@codemirror/autocomplete";
 import {
   defaultKeymap,
   history,
+  historyField,
   historyKeymap,
   indentWithTab,
   redo,
@@ -41,6 +42,7 @@ import {
   type Extension,
   type StateEffect,
   type TransactionSpec,
+  ChangeSet,
 } from "@codemirror/state";
 import { oneDark } from "@codemirror/theme-one-dark";
 import {
@@ -76,6 +78,7 @@ import {
   toggleInline,
 } from "./markdownformat";
 import { blameMarkers } from "./blamegutter";
+import { followHistory, undoShared } from "./sharedhistory";
 import { changeBase, changeMarkers, goToChange } from "./changegutter";
 import { detectLineEnding, diffRange, normalizeNewlines, type LineEnding } from "../core/text";
 import { WheelZoom } from "../core/wheel-zoom";
@@ -96,6 +99,10 @@ export interface EditorCallbacks {
   onTextChanged(id: string): void;
   /** The cursor, selection or scroll position of tab `id` changed. */
   onViewChanged(id: string): void;
+  /** Any change made here to the text of `id`, for a second view of it. */
+  onEdit?(id: string, changes: ChangeSet, userEvent: string | undefined): void;
+  /** Undo or redo asked of a second view, which keeps no history. */
+  onHistory?(id: string, redo: boolean): void;
   /** Cmd + scroll wheel: change the font size by `steps` (positive enlarges). */
   onZoom(steps: number): void;
   /** For live Markdown: following links and loading images. */
@@ -128,6 +135,7 @@ const compartments = {
   blame: new Compartment(),
   live: new Compartment(),
   keys: new Compartment(),
+  history: new Compartment(),
 };
 
 /** A tab taken out of an editor, to be put into another. */
@@ -153,6 +161,8 @@ const SYMBOLS_BUDGET_MS = 500;
 
 /** Marks changes that came from disk rather than from the user. */
 const fromDisk = Annotation.define<boolean>();
+/** A change made in the other view of the same document. */
+const mirrored = Annotation.define<boolean>();
 
 const layout = EditorView.theme({
   "&": { height: "100%" },
@@ -166,7 +176,6 @@ const layout = EditorView.theme({
 /** Everything except the settings-dependent parts, which live in compartments. */
 const essentials: Extension = [
   highlightSpecialChars(),
-  history(),
   drawSelection(),
   dropCursor(),
   EditorState.allowMultipleSelections.of(true),
@@ -183,7 +192,7 @@ const essentials: Extension = [
   layout,
 ];
 
-export class EditorHost implements Omit<EditorPort, "arrange">, SettingsTarget {
+export class EditorHost implements Omit<EditorPort, "arrange" | "link">, SettingsTarget {
   private readonly view: EditorView;
   private readonly docs = new Map<string, Doc>();
   private activeId: string | null = null;
@@ -490,6 +499,67 @@ export class EditorHost implements Omit<EditorPort, "arrange">, SettingsTarget {
     if (doc.languageName === null) void this.loadLanguage(id, doc.fileName);
   }
 
+  // ------------------------------------------------- two views of one text --
+
+  /** Makes `id` a second view: the same line endings, the history elsewhere. */
+  follow(id: string, lineEnding: LineEnding): void {
+    this.doc(id).lineEnding = lineEnding;
+    this.applyTransaction(id, {
+      effects: compartments.history.reconfigure(
+        followHistory((again) => this.callbacks.onHistory?.(id, again)),
+      ),
+    });
+  }
+
+  lineEndingOf(id: string): LineEnding {
+    return this.doc(id).lineEnding;
+  }
+
+  /** Applies a change made in the other view of this document. */
+  applyMirrored(id: string, changes: ChangeSet, userEvent: string | undefined): void {
+    this.applyTransaction(id, {
+      changes,
+      annotations: [
+        mirrored.of(true),
+        ...(userEvent === undefined ? [] : [Transaction.userEvent.of(userEvent)]),
+      ],
+    });
+    // Not through the listener, which leaves these alone, when off screen.
+    if (id !== this.activeId) this.callbacks.onViewChanged(id);
+  }
+
+  /** The undo history of `id`, to hand to its other view. */
+  historyOf(id: string): unknown {
+    return this.stateOf(id).field(historyField, false);
+  }
+
+  /** Turns a second view into the only one, with the history of the first. */
+  adopt(id: string, past: unknown): void {
+    this.applyTransaction(id, {
+      effects: compartments.history.reconfigure([
+        history(),
+        ...(past === undefined ? [] : [historyField.init(() => past)]),
+      ]),
+    });
+  }
+
+  /** Undoes or redoes tab `id`, on screen or not. */
+  runHistory(id: string, again: boolean): void {
+    const command = again ? redo : undo;
+    if (id === this.activeId) {
+      command(this.view);
+      return;
+    }
+    const doc = this.doc(id);
+    command({
+      state: doc.state,
+      dispatch: (transaction) => {
+        this.updateHidden(id, doc, transaction);
+        this.callbacks.onTextChanged(id);
+      },
+    });
+  }
+
   getTextStart(id: string, length: number): string {
     const { lineEnding } = this.doc(id);
     const { doc } = this.stateOf(id);
@@ -579,7 +649,7 @@ export class EditorHost implements Omit<EditorPort, "arrange">, SettingsTarget {
     }
     // A background tab has no view to report the change, so do it here.
     const doc = this.doc(id);
-    doc.state = doc.state.update({ changes, userEvent: "input.compare" }).state;
+    this.updateHidden(id, doc, doc.state.update({ changes, userEvent: "input.compare" }));
     this.callbacks.onTextChanged(id);
     if (id === this.activeId) this.hex.draw();
   }
@@ -702,7 +772,7 @@ export class EditorHost implements Omit<EditorPort, "arrange">, SettingsTarget {
       const target = this.hexTarget(binary);
       command({ state: target.state, dispatch: (transaction) => target.apply(transaction) });
     } else if (this.activeId !== null) {
-      command(this.view);
+      undoShared(this.view, command === redo);
     }
   }
 
@@ -755,10 +825,14 @@ export class EditorHost implements Omit<EditorPort, "arrange">, SettingsTarget {
       compartments.wrapping.of(this.wrappingExtension()),
       compartments.minimap.of(this.minimapExtension()),
       compartments.indentation.of(this.indentationExtension()),
+      compartments.history.of(history()),
       compartments.language.of([]),
       compartments.theme.of(this.themeExtension()),
       EditorView.updateListener.of((update) => {
-        const external = update.transactions.some((tr) => tr.annotation(fromDisk) === true);
+        for (const transaction of update.transactions) this.report(id, transaction);
+        const external = update.transactions.some(
+          (tr) => tr.annotation(fromDisk) === true || tr.annotation(mirrored) === true,
+        );
         if (update.docChanged && !external) this.callbacks.onTextChanged(id);
         else if (update.docChanged || update.selectionSet) this.callbacks.onViewChanged(id);
       }),
@@ -783,7 +857,23 @@ export class EditorHost implements Omit<EditorPort, "arrange">, SettingsTarget {
       return;
     }
     const doc = this.docs.get(id);
-    if (doc) doc.state = doc.state.update(spec).state;
+    if (doc) this.updateHidden(id, doc, doc.state.update(spec));
+  }
+
+  /** A change to a tab that is not on screen, which no view will report. */
+  private updateHidden(id: string, doc: Doc, transaction: Transaction): void {
+    doc.state = transaction.state;
+    // The line to reopen at moves with the text, and stays inside it.
+    if (doc.scrollAnchor !== null) {
+      doc.scrollAnchor = transaction.changes.mapPos(doc.scrollAnchor);
+    }
+    this.report(id, transaction);
+  }
+
+  private report(id: string, transaction: Transaction): void {
+    if (!transaction.docChanged || transaction.annotation(mirrored) === true) return;
+    const userEvent = transaction.annotation(Transaction.userEvent);
+    this.callbacks.onEdit?.(id, transaction.changes, userEvent);
   }
 
   private blameExtension(id: string): Extension {

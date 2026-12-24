@@ -15,11 +15,13 @@ export interface Tab extends DiskTracked {
   format: TextFormat;
   /** Which side of a split view the tab is in; 0 when not split. */
   readonly pane: Pane;
+  /** Set for a second view of another tab's document. */
+  linkedTo: string | null;
 }
 
 export type Pane = 0 | 1;
 
-export type TabPatch = Partial<Omit<Tab, "id" | "pane">>;
+export type TabPatch = Partial<Omit<Tab, "id" | "pane" | "linkedTo">>;
 
 export interface NewTab {
   id?: string;
@@ -80,8 +82,22 @@ export class TabList {
     return this.tabs.find((tab) => tab.id === id);
   }
 
+  /** The tab showing `path`, in the focused pane if it has one there. */
   findByPath(path: string): Readonly<Tab> | undefined {
-    return this.tabs.find((tab) => tab.path === path);
+    const found = this.tabs.filter((tab) => tab.path === path);
+    return found.find((tab) => tab.pane === this.focus) ?? found[0];
+  }
+
+  /** The other view of the document `id` shows, if there is one. */
+  twinOf(id: string): Readonly<Tab> | undefined {
+    const of = this.get(id)?.linkedTo;
+    return this.tabs.find((tab) => tab.linkedTo === id || tab.id === of);
+  }
+
+  /** Makes `id` a second view of `of`: one file, one set of changes. */
+  link(id: string, of: string): void {
+    const { path, dirty, diskModified, deleted, format } = this.require(of);
+    Object.assign(this.require(id), { path, dirty, diskModified, deleted, format, linkedTo: of });
   }
 
   /** Appends a tab. The first tab of a pane becomes its active one. */
@@ -98,6 +114,7 @@ export class TabList {
       markdownMode: spec.markdownMode ?? "source",
       format: spec.format ?? PLAIN,
       pane: spec.pane ?? this.focus,
+      linkedTo: null,
     };
     this.tabs.push(tab);
     this.actives[tab.pane] ??= id;
@@ -110,6 +127,8 @@ export class TabList {
    * the end; closing its last tab closes the pane.
    */
   remove(id: string): string | null {
+    const twin = this.twinOf(id);
+    if (twin) Object.assign(this.require(twin.id), { linkedTo: null });
     this.take(id);
     this.settle();
     return this.activeId;
@@ -142,6 +161,12 @@ export class TabList {
 
   update(id: string, patch: TabPatch): void {
     Object.assign(this.require(id), patch);
+    const twin = this.twinOf(id);
+    if (!twin) return;
+    // How a view shows the text is its own; the rest is the document's.
+    const shared: TabPatch = { ...patch };
+    delete shared.markdownMode;
+    Object.assign(this.require(twin.id), shared);
   }
 
   /** The id `offset` places from the active tab in its pane, wrapping around. */

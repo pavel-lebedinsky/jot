@@ -3,7 +3,7 @@
 // in it goes straight into the document. Controls on the table change its rows,
 // columns and alignment.
 
-import { redo, undo } from "@codemirror/commands";
+import { undoShared } from "./sharedhistory";
 import { EditorSelection, EditorState, type Extension, Prec } from "@codemirror/state";
 import { EditorView, keymap, WidgetType } from "@codemirror/view";
 
@@ -136,8 +136,8 @@ function openCell(context: Context, row: number, column: number): void {
             { key: "ArrowUp", run: down(-1) },
             { key: "Escape", run: () => (leave(context, true), true) },
             // The document keeps the history, not the cell.
-            { key: "Mod-z", run: () => undo(view), shift: () => redo(view) },
-            { key: "Mod-y", run: () => redo(view) },
+            { key: "Mod-z", run: () => undoShared(view), shift: () => undoShared(view, true) },
+            { key: "Mod-y", run: () => undoShared(view, true) },
           ]),
         ),
         context.cell(),

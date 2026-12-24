@@ -167,6 +167,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
             &item("split_down", "Split Down")?,
             &item("focus_other_pane", "Focus Other Pane")?,
             &item("move_to_other_pane", "Move Tab to Other Pane")?,
+            &item("open_in_both_panes", "Open Tab in Both Panes")?,
             &separator()?,
             &item("markdown_source", "Markdown Source")?,
             &item("markdown_live", "Markdown Live Editing")?,

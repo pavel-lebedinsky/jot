@@ -692,3 +692,46 @@ describe("split view", () => {
     expect(editor.panes).toEqual([["t2", "t1"], []]);
   });
 });
+
+describe("a restored pair of views", () => {
+  const restore = async (second: string) => {
+    const backend = new FakeBackend();
+    const editor = new FakeEditor();
+    const app = new App({
+      backend,
+      editor,
+      dialogs: fakeDialogs(),
+      tabBar: { render: () => {} },
+      statusBar: { render: () => {} },
+      window: { setTitle: () => {} },
+    });
+    const tab = (id: string, content: string) => ({
+      id,
+      path: null,
+      content,
+      dirty: true,
+      diskModified: null,
+      selection: null,
+      scrollAnchor: null,
+    });
+    backend.restoreSession = () =>
+      Promise.resolve({
+        tabs: [tab("a", "text"), { ...tab("b", second), pane: 1, linkedTo: "a" }],
+        activeTabId: "a",
+        workspace: DEFAULT_WORKSPACE,
+      });
+    await app.start();
+    return { app, editor };
+  };
+
+  it("is joined again when the texts agree", async () => {
+    const { editor } = await restore("text");
+    expect([...editor.links]).toEqual([["b", "a"]]);
+  });
+
+  it("stays two tabs when they differ, so that neither text is lost", async () => {
+    const { app, editor } = await restore("other text");
+    expect(editor.links.size).toBe(0);
+    expect(app.openTabs.map((tab) => editor.getText(tab.id))).toEqual(["text", "other text"]);
+  });
+});

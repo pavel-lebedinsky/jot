@@ -246,6 +246,11 @@ export class FakeEditor implements EditorPort {
     if (focus) this.shown = id;
   }
   panes: readonly [readonly string[], readonly string[]] = [[], []];
+  /** Second views, by id, naming the tab they copy. */
+  readonly links = new Map<string, string>();
+  link(id: string, of: string): void {
+    this.links.set(id, of);
+  }
   arrange(panes: readonly [readonly string[], readonly string[]]): void {
     this.panes = panes;
   }

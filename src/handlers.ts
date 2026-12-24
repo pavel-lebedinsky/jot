@@ -90,6 +90,7 @@ export function createCommandHandlers(deps: HandlerDeps): CommandHandlers {
     split_down: () => app.split(true),
     focus_other_pane: () => app.focusOtherPane(),
     move_to_other_pane: () => app.moveToOtherPane(),
+    open_in_both_panes: () => app.openInBothPanes(),
     next_tab: () => app.cycleTabs(1),
     prev_tab: () => app.cycleTabs(-1),
     command_palette: async () => {

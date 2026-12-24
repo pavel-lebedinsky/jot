@@ -2,6 +2,7 @@
 // tab goes to the editor holding it, what concerns the cursor to the focused
 // one, and settings to both.
 
+import type { ChangeSet } from "@codemirror/state";
 import type { Settings } from "../core/settings";
 import type { ViewState } from "../core/types";
 import type { Location } from "../ports";
@@ -14,6 +15,10 @@ export class SplitEditor implements EditorPort, SettingsTarget {
   private readonly owners = new Map<string, EditorHost>();
   private readonly shown = new Map<EditorHost, string>();
   private focused: EditorHost;
+  /** The two tabs of one document, each naming the other. */
+  private readonly twins = new Map<string, string>();
+  /** Of each such pair, the one without the undo history. */
+  private readonly followers = new Set<string>();
 
   constructor(private readonly hosts: readonly [EditorHost, EditorHost]) {
     this.focused = hosts[0];
@@ -29,6 +34,35 @@ export class SplitEditor implements EditorPort, SettingsTarget {
   ): void {
     this.focused.open(id, content, fileName, view, readOnly, binary);
     this.owners.set(id, this.focused);
+  }
+
+  /** Makes `id`, opened with the text of `of`, a second view of it. */
+  link(id: string, of: string): void {
+    this.twins.set(id, of).set(of, id);
+    this.followers.add(id);
+    this.owner(id).follow(id, this.owner(of).lineEndingOf(of));
+  }
+
+  /** A change in one view goes to the other. */
+  edited(id: string, changes: ChangeSet, userEvent: string | undefined): void {
+    const twin = this.twins.get(id);
+    if (twin !== undefined) this.owner(twin).applyMirrored(twin, changes, userEvent);
+  }
+
+  /** Undo or redo asked of a follower is done where the history is. */
+  history(id: string, redo: boolean): void {
+    const leader = this.twins.get(id);
+    if (leader !== undefined) this.owner(leader).runHistory(leader, redo);
+  }
+
+  private unlink(id: string): void {
+    const twin = this.twins.get(id);
+    if (twin === undefined) return;
+    if (!this.followers.has(id)) this.owner(twin).adopt(twin, this.owner(id).historyOf(id));
+    for (const each of [id, twin]) {
+      this.twins.delete(each);
+      this.followers.delete(each);
+    }
   }
 
   arrange(panes: readonly [readonly string[], readonly string[]]): void {
@@ -58,6 +92,7 @@ export class SplitEditor implements EditorPort, SettingsTarget {
   }
 
   close(id: string): void {
+    this.unlink(id);
     const host = this.owner(id);
     host.close(id);
     this.owners.delete(id);

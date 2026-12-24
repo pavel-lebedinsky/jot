@@ -38,6 +38,8 @@ export interface TabRecord extends ViewState {
   bom?: boolean;
   /** Set to 1 for a tab in the second pane of a split view. */
   pane?: 1 | null;
+  /** Set for a second view of the tab with this id. */
+  linkedTo?: string | null;
 }
 
 export type SidebarView = "files" | "search" | "commit";
@@ -91,6 +93,8 @@ export interface RestoredTab extends ViewState {
   bom?: boolean;
   /** Set to 1 for a tab in the second pane of a split view. */
   pane?: 1 | null;
+  /** Set for a second view of the tab with this id. */
+  linkedTo?: string | null;
 }
 
 export interface RestoredSession {

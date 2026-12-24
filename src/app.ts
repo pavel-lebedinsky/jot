@@ -15,6 +15,7 @@ import {
   MANIFEST_VERSION,
   type Manifest,
   type RestoredSession,
+  type RestoredTab,
   type WorkspaceState,
 } from "./core/types";
 import type {
@@ -124,6 +125,7 @@ export class App {
         tab.encoding === BINARY,
       );
     }
+    for (const tab of session.tabs) this.relink(tab, session.tabs);
     // A pane whose tabs did not come back is not kept.
     this.tabs.settle();
     this.workspaceState = session.workspace;
@@ -143,6 +145,19 @@ export class App {
       this.newTab();
     }
     return this.workspaceState;
+  }
+
+  /**
+   * Joins a restored second view to its first, but only if their texts agree:
+   * otherwise both stay as tabs of their own, and nothing typed is lost.
+   */
+  private relink(tab: RestoredTab, all: readonly RestoredTab[]): void {
+    const of = all.find((other) => other.id === tab.linkedTo);
+    const [second, first] = [this.tabs.get(tab.id), of && this.tabs.get(of.id)];
+    if (!of || !second || !first || first.pane === second.pane) return;
+    if (of.content !== tab.content || of.path !== tab.path) return;
+    this.tabs.link(tab.id, of.id);
+    this.deps.editor.link(tab.id, of.id);
   }
 
   get workspace(): WorkspaceState {
@@ -245,13 +260,47 @@ export class App {
     const tab = this.tabs.active;
     if (!tab || this.tabs.all.length < 2) return;
     this.tabs.moveToPane(tab.id, tab.pane === 0 ? 1 : 0);
-    this.activate(tab.id);
+    this.mergeViews(tab.id);
   }
 
   /** A tab dragged to `pane`, before the tab `before` or last. */
   dropTab(id: string, pane: Pane, before: string | null): void {
     if (!this.tabs.get(id)) return;
     this.tabs.place(id, pane, before);
+    this.mergeViews(id);
+  }
+
+  /** Shows the active tab's document in the other pane too. */
+  openInBothPanes(): void {
+    const tab = this.tabs.active;
+    if (!tab) return;
+    const twin = this.tabs.twinOf(tab.id);
+    if (twin) {
+      this.activate(twin.id);
+      return;
+    }
+    if (tab.version || tab.format.encoding === BINARY) {
+      void this.deps.dialogs.showInfo("Only a text file or an unsaved tab can be in both panes.");
+      return;
+    }
+    const { id, path } = tab;
+    const text = this.deps.editor.getText(id);
+    const view = this.deps.editor.getViewState(id);
+    const pane = tab.pane === 0 ? 1 : 0;
+    const copy = this.tabs.add({ path, dirty: false, pane, markdownMode: "source" });
+    this.tabs.link(copy.id, id);
+    this.deps.editor.open(copy.id, text, fileName(path), view);
+    this.deps.editor.link(copy.id, id);
+    this.activate(copy.id);
+    this.persister.contentChanged(copy.id);
+    for (const listener of this.openedListeners) listener(this.describe(copy));
+  }
+
+  /** A pane needs only one view of a document: `id` stays. */
+  private mergeViews(id: string): void {
+    this.tabs.activate(id);
+    const twin = this.tabs.twinOf(id);
+    if (twin && twin.pane === this.tabs.get(id)?.pane) this.removeTab(twin.id);
     this.activate(id);
   }
 
@@ -300,7 +349,9 @@ export class App {
   async closeTab(id = this.tabs.activeId): Promise<void> {
     const tab = id === null ? undefined : this.tabs.get(id);
     if (!tab) return;
-    if (tab.dirty && !(await this.deps.dialogs.confirmDiscard(this.titleOf(tab)))) return;
+    // With another view still open, closing this one loses nothing.
+    const last = this.tabs.twinOf(tab.id) === undefined;
+    if (last && tab.dirty && !(await this.deps.dialogs.confirmDiscard(this.titleOf(tab)))) return;
     this.removeTab(tab.id);
     // A folder window may be left empty; a plain window always has a tab.
     if (this.tabs.all.length === 0 && this.workspaceState.folder === null) this.newTab();
@@ -401,7 +452,7 @@ export class App {
     if (this.tabs.get(id)?.path !== path) return;
     this.reload(id, file);
     this.updateTab(id, { dirty: false, deleted: false, diskModified: file.modified });
-    this.persister.contentChanged(id);
+    this.persistText(id);
     this.persister.stateChanged();
   }
 
@@ -476,12 +527,17 @@ export class App {
     if (!tab) return;
     const format = formatOf(file);
     const switched = (tab.format.encoding === BINARY) !== (format.encoding === BINARY);
+    // Bytes have one view only.
+    const twin = this.tabs.twinOf(id);
+    if (switched && twin) this.removeTab(twin.id);
     this.tabs.update(id, { format });
     if (!switched) {
       this.deps.editor.replaceText(id, file.content);
+      // Already the same text; this gives the other view its line endings.
+      if (twin) this.deps.editor.replaceText(twin.id, file.content);
       return;
     }
-    const shown = this.tabs.activeIn(tab.pane) === id;
+    const shown = this.tabs.activeIn(this.tabs.get(id)?.pane ?? 0) === id;
     this.deps.editor.close(id);
     this.deps.editor.open(
       id,
@@ -497,7 +553,7 @@ export class App {
 
   /** Saves every tab with unsaved changes that has a file. */
   async saveAll(): Promise<void> {
-    for (const tab of this.tabs.all.filter((t) => t.dirty && t.path !== null)) {
+    for (const tab of this.tabs.all.filter((t) => t.dirty && t.path !== null && !t.linkedTo)) {
       await this.save(tab.id);
     }
   }
@@ -533,7 +589,7 @@ export class App {
     if (becameDirty || (tab.path === null && this.titleOf(tab) !== this.shownTitles.get(id))) {
       this.render();
     }
-    this.persister.contentChanged(id);
+    this.persistText(id);
     this.renderStatus();
     for (const listener of this.editedListeners) listener(id);
   }
@@ -555,7 +611,7 @@ export class App {
     if (this.checkingDisk || !this.started) return;
     this.checkingDisk = true;
     try {
-      const tracked = this.tabs.all.filter((tab) => tab.path !== null);
+      const tracked = this.tabs.all.filter((tab) => tab.path !== null && !tab.linkedTo);
       if (tracked.length === 0) return;
       const times = await this.deps.backend.statFiles(tracked.map((tab) => tab.path ?? ""));
       for (const [index, snapshot] of tracked.entries()) {
@@ -569,7 +625,7 @@ export class App {
             break;
           case "deleted":
             this.updateTab(tab.id, { deleted: true, dirty: true });
-            this.persister.contentChanged(tab.id);
+            this.persistText(tab.id);
             break;
           case "changed":
             await this.syncFromDisk(tab.id);
@@ -612,7 +668,7 @@ export class App {
       // Keep the user's version; saving it will overwrite the file.
       this.updateTab(id, synced);
     }
-    this.persister.contentChanged(id);
+    this.persistText(id);
   }
 
   // ----------------------------------------------------------- internal --
@@ -701,6 +757,13 @@ export class App {
     return tabTitle(null, this.deps.editor.getTextStart(tab.id, TITLE_SCAN));
   }
 
+  /** Saves a tab's text to the session, and that of its other view. */
+  private persistText(id: string): void {
+    this.persister.contentChanged(id);
+    const twin = this.tabs.twinOf(id);
+    if (twin) this.persister.contentChanged(twin.id);
+  }
+
   private updateTab(id: string, patch: TabPatch): void {
     this.tabs.update(id, patch);
     this.render();
@@ -717,7 +780,11 @@ export class App {
     }
     const tab = this.tabs.get(id);
     if (!tab) return true;
-    if (tab.path !== path) this.deps.editor.setFileName(id, basename(path));
+    if (tab.path !== path) {
+      this.deps.editor.setFileName(id, basename(path));
+      const twin = this.tabs.twinOf(id);
+      if (twin) this.deps.editor.setFileName(twin.id, basename(path));
+    }
     // Text typed while the write was in flight is still unsaved.
     const dirty = this.deps.editor.getText(id) !== contents;
     this.updateTab(id, { path, dirty, deleted: false, diskModified: written.modified });
@@ -756,6 +823,7 @@ export class App {
         ...(tab.format.encoding !== UTF_8 && { encoding: tab.format.encoding }),
         ...(tab.format.bom && { bom: true }),
         ...(tab.pane === 1 && { pane: 1 as const }),
+        ...(tab.linkedTo && { linkedTo: tab.linkedTo }),
         ...this.deps.editor.getViewState(tab.id),
       })),
     };

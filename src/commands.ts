@@ -59,6 +59,7 @@ export const COMMANDS = [
   { id: "split_down", title: "View: Split Down" },
   { id: "focus_other_pane", title: "View: Focus Other Pane", shortcut: "Alt+CmdOrCtrl+Right" },
   { id: "move_to_other_pane", title: "View: Move Tab to Other Pane" },
+  { id: "open_in_both_panes", title: "View: Open Tab in Both Panes" },
   { id: "next_tab", title: "Go: Next Tab", shortcut: "Ctrl+Tab" },
   { id: "prev_tab", title: "Go: Previous Tab", shortcut: "Ctrl+Shift+Tab" },
   { id: "command_palette", title: "View: Command Palette…", shortcut: "Shift+CmdOrCtrl+P" },

@@ -69,6 +69,9 @@ pub struct TabRecord {
     /// 1 for a tab in the second pane of a split view.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pane: Option<u8>,
+    /// Set for a second view of the tab with this id.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub linked_to: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -182,6 +185,8 @@ pub struct RestoredTab {
     pub bom: bool,
     /// 1 for a tab in the second pane of a split view.
     pub pane: Option<u8>,
+    /// Set for a second view of the tab with this id.
+    pub linked_to: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
@@ -311,6 +316,7 @@ impl SessionStore {
                 version: Some(version),
                 markdown_mode: tab.markdown_mode,
                 pane: tab.pane,
+                linked_to: tab.linked_to,
                 encoding: None,
                 bom: false,
             });
@@ -348,6 +354,7 @@ impl SessionStore {
             version: None,
             markdown_mode: tab.markdown_mode,
             pane: tab.pane,
+            linked_to: tab.linked_to,
             encoding: format.0,
             bom: format.1,
         })
@@ -377,6 +384,7 @@ impl SessionStore {
                     encoding: None,
                     bom: false,
                     pane: None,
+                    linked_to: None,
                 })
             })
             .collect();
@@ -514,6 +522,7 @@ mod tests {
             encoding: None,
             bom: false,
             pane: None,
+            linked_to: None,
         }
     }
 
@@ -538,6 +547,7 @@ mod tests {
         let (_dir, store) = store();
         let mut right = tab("b", None, true);
         right.pane = Some(1);
+        right.linked_to = Some("a".into());
         store.save_buffer("a", "left").unwrap();
         store.save_buffer("b", "right").unwrap();
         let mut saved = manifest(vec![tab("a", None, true), right], Some("b"));
@@ -547,6 +557,7 @@ mod tests {
         let restored = store.restore();
         let panes: Vec<_> = restored.tabs.iter().map(|tab| tab.pane).collect();
         assert_eq!(panes, [None, Some(1)]);
+        assert_eq!(restored.tabs[1].linked_to.as_deref(), Some("a"));
         assert_eq!(restored.other_active_tab_id.as_deref(), Some("a"));
     }
 
@@ -812,6 +823,7 @@ mod tests {
             encoding: None,
             bom: false,
             pane: None,
+            linked_to: None,
             version: Some(FileVersion {
                 root: repo.path().to_path_buf(),
                 rev: "HEAD".into(),

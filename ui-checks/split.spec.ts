@@ -166,3 +166,55 @@ test("Escape gives up a drag, and a press without one still selects", async ({ p
   await expect(page.locator(".drop-before")).toHaveCount(0);
   expect(errors).toEqual([]);
 });
+
+test("one file in both panes: one text, one undo history", async ({ page }) => {
+  const errors = await open(page, [A]);
+  const line = (index: 0 | 1, at: number) => text(page, index).locator(".cm-line").nth(at);
+  const type = async (index: 0 | 1, at: number, words: string) => {
+    await line(index, at).click();
+    await page.keyboard.press("End");
+    await page.keyboard.type(words);
+  };
+
+  await type(0, 0, " first");
+  await menu(page, "open_in_both_panes");
+  await expect(line(1, 0)).toHaveText("alpha 0 first");
+  await type(1, 1, " right");
+  await type(0, 2, " left");
+  for (const index of [0, 1] as const) {
+    await expect(line(index, 1)).toHaveText("alpha 1 right");
+    await expect(line(index, 2)).toHaveText("alpha 2 left");
+    await expect(pane(page, index).locator(".tab")).toHaveClass(/dirty/);
+  }
+
+  // Undone from the second view, newest first, whoever typed it.
+  await line(1, 5).click();
+  await page.keyboard.press("Meta+z");
+  await expect(line(0, 2)).toHaveText("alpha 2");
+  await expect(line(1, 2)).toHaveText("alpha 2");
+  await menu(page, "undo");
+  await expect(line(0, 1)).toHaveText("alpha 1");
+  await page.keyboard.press("Meta+Shift+z");
+  await expect(line(0, 1)).toHaveText("alpha 1 right");
+
+  // Closing the view that had the history hands it over, without asking.
+  await pane(page, 0).locator(".tab-close").click();
+  await expect(pane(page, 1)).toBeHidden();
+  await expect(line(0, 1)).toHaveText("alpha 1 right");
+  await menu(page, "undo");
+  await menu(page, "undo");
+  await expect(line(0, 0)).toHaveText("alpha 0");
+  await menu(page, "redo");
+  await expect(line(0, 0)).toHaveText("alpha 0 first");
+  expect(errors).toEqual([]);
+});
+
+test("two views become one when both land in a pane", async ({ page }) => {
+  const errors = await open(page, [A, B]);
+  await menu(page, "open_in_both_panes");
+  await expect(titles(page, 1)).toHaveText(["a.txt"]);
+  await menu(page, "move_to_other_pane");
+  await expect(titles(page, 0)).toHaveText(["b.txt", "a.txt"]);
+  await expect(pane(page, 1)).toBeHidden();
+  expect(errors).toEqual([]);
+});

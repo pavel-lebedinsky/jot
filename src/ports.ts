@@ -223,6 +223,8 @@ export interface EditorPort {
   show(id: string, focus?: boolean): void;
   /** Moves each tab's document to the pane it is now in. */
   arrange(panes: readonly [readonly string[], readonly string[]]): void;
+  /** Makes `id`, opened with the text of `of`, a second view of it. */
+  link(id: string, of: string): void;
   close(id: string): void;
   getText(id: string): string;
   /** The first `length` characters of a tab's text: cheap however long the text is. */

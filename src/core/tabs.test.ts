@@ -28,6 +28,7 @@ describe("TabList", () => {
       diskModified: null,
       deleted: false,
       pane: 0,
+      linkedTo: null,
       version: null,
       markdownMode: "source",
       format: { encoding: "UTF-8", bom: false },
@@ -123,6 +124,19 @@ describe("TabList with two panes", () => {
     tabs.place("t2", 1, "t2");
     tabs.place("t2", 1, null);
     expect(panes()).toEqual([["t3"], ["t1", "t2"]]);
+  });
+
+  it("keeps two views of a document in step until one closes", () => {
+    tabs.add({ id: "twin", path: "/a", dirty: false, pane: 1 });
+    tabs.link("twin", "t1");
+    tabs.update("twin", { dirty: true, path: "/z", markdownMode: "preview" });
+    expect(tabs.get("t1")).toMatchObject({ dirty: true, path: "/z", markdownMode: "source" });
+    expect(tabs.twinOf("t1")?.id).toBe("twin");
+    expect(tabs.findByPath("/z")?.id).toBe("t1");
+    tabs.activate("twin");
+    expect(tabs.findByPath("/z")?.id).toBe("twin");
+    tabs.remove("t1");
+    expect(tabs.get("twin")?.linkedTo).toBeNull();
   });
 
   it("stays a plain list when the only tab is moved", () => {
