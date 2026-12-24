@@ -117,3 +117,52 @@ test("a preview stays beside the text, and its bar answers one click", async ({ 
   await expect(pane(page, 1)).toHaveClass(/focused/);
   expect(errors).toEqual([]);
 });
+
+async function drag(page: Page, from: Locator, to: Locator, at = 0.5): Promise<void> {
+  const [start, end] = [await box(from), await box(to)];
+  await page.mouse.move(start.x + 20, start.y + start.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(end.x + end.width * at, end.y + end.height / 2, { steps: 5 });
+  await page.mouse.up();
+}
+
+test("tabs are dragged along a bar, to the other pane and back", async ({ page }) => {
+  const C = { path: "/c.txt", content: "gamma" };
+  const errors = await open(page, [A, B, { ...C, pane: 1 }]);
+  const tab = (index: 0 | 1, name: string) => pane(page, index).locator(".tab", { hasText: name });
+
+  await drag(page, tab(0, "b.txt"), tab(0, "a.txt"), 0.2);
+  await expect(titles(page, 0)).toHaveText(["b.txt", "a.txt"]);
+
+  await text(page, 0).locator(".cm-line").first().click();
+  await page.keyboard.type("unsaved ");
+  await drag(page, tab(0, "b.txt"), pane(page, 1).locator(".editor"));
+  await expect(titles(page, 1)).toHaveText(["c.txt", "b.txt"]);
+  await expect(text(page, 1)).toContainText("beta 0unsaved");
+
+  await drag(page, tab(1, "c.txt"), tab(0, "a.txt"), 0.2);
+  await expect(titles(page, 0)).toHaveText(["c.txt", "a.txt"]);
+  await drag(page, tab(1, "b.txt"), pane(page, 0).locator(".editor"));
+  await expect(pane(page, 1)).toBeHidden();
+  await expect(titles(page, 0)).toHaveText(["c.txt", "a.txt", "b.txt"]);
+  await expect(text(page, 0)).toContainText("beta 0unsaved");
+  await expect(page.locator("body")).not.toHaveClass(/dragging-tab/);
+  expect(errors).toEqual([]);
+});
+
+test("Escape gives up a drag, and a press without one still selects", async ({ page }) => {
+  const errors = await open(page, [A, B]);
+  const second = pane(page, 0).locator(".tab", { hasText: "b.txt" });
+  await second.click();
+  await expect(text(page, 0)).toContainText("beta 0");
+
+  const at = await box(second);
+  await page.mouse.move(at.x + 20, at.y + at.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(2 + at.x - at.width, at.y + at.height / 2, { steps: 5 });
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  await expect(titles(page, 0)).toHaveText(["a.txt", "b.txt"]);
+  await expect(page.locator(".drop-before")).toHaveCount(0);
+  expect(errors).toEqual([]);
+});

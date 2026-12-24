@@ -21,6 +21,7 @@ describe("the tab bar", () => {
     onSelect: vi.fn<(id: string) => void>(),
     onClose: vi.fn<(id: string) => void>(),
     onNew: vi.fn<() => void>(),
+    onDrop: () => {},
   };
 
   const $ = (selector: string): HTMLElement => {

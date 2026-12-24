@@ -248,6 +248,13 @@ export class App {
     this.activate(tab.id);
   }
 
+  /** A tab dragged to `pane`, before the tab `before` or last. */
+  dropTab(id: string, pane: Pane, before: string | null): void {
+    if (!this.tabs.get(id)) return;
+    this.tabs.place(id, pane, before);
+    this.activate(id);
+  }
+
   /** The first pane's percentage of the split view. */
   resizePanes(share: number | null): void {
     this.updateWorkspace({ splitShare: share });

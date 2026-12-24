@@ -122,14 +122,22 @@ export class TabList {
     this.actives[tab.pane] = tab.id;
   }
 
+  /** Puts a tab in `pane` before the tab `before`, or last, and follows it. */
+  place(id: string, pane: Pane, before: string | null): void {
+    const tab = this.require(id);
+    if (before === id) return;
+    if (tab.pane === pane) this.tabs = this.tabs.filter((other) => other.id !== id);
+    else this.take(id);
+    const at = this.tabs.findIndex((other) => other.id === before && other.pane === pane);
+    this.tabs.splice(at === -1 ? this.tabs.length : at, 0, { ...tab, pane });
+    this.activate(id);
+    this.settle();
+  }
+
   /** Moves a tab to the end of `pane`, and follows it there. */
   moveToPane(id: string, pane: Pane): void {
     const tab = this.require(id);
-    if (tab.pane === pane) return;
-    this.take(id);
-    this.tabs.push({ ...tab, pane });
-    this.activate(id);
-    this.settle();
+    if (tab.pane !== pane) this.place(id, pane, null);
   }
 
   update(id: string, patch: TabPatch): void {

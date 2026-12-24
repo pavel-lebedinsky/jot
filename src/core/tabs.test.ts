@@ -112,6 +112,19 @@ describe("TabList with two panes", () => {
     expect([tabs.focusedPane, tabs.activeId, tabs.activeIn(1)]).toEqual([0, "t2", null]);
   });
 
+  it("places a tab before another, in its own pane or the other", () => {
+    tabs.place("t3", 0, "t1");
+    expect(panes()).toEqual([["t3", "t1", "t2"], []]);
+    expect(tabs.activeId).toBe("t3");
+    tabs.moveToPane("t1", 1);
+    tabs.place("t2", 1, "t1");
+    expect(panes()).toEqual([["t3"], ["t2", "t1"]]);
+    expect([tabs.focusedPane, tabs.activeId, tabs.activeIn(0)]).toEqual([1, "t2", "t3"]);
+    tabs.place("t2", 1, "t2");
+    tabs.place("t2", 1, null);
+    expect(panes()).toEqual([["t3"], ["t1", "t2"]]);
+  });
+
   it("stays a plain list when the only tab is moved", () => {
     tabs.remove("t2");
     tabs.remove("t3");

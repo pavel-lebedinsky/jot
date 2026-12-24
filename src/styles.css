@@ -717,6 +717,25 @@ button.activity-button.active:hover:not(:disabled) {
 
 /* -------------------------------------------------------------- tabs -- */
 
+/* Where a dragged tab would go. */
+body.dragging-tab,
+body.dragging-tab * {
+  cursor: grabbing !important;
+}
+
+.tab.drop-before {
+  box-shadow: inset 2px 0 var(--accent);
+}
+
+.tab-strip.drop-end {
+  box-shadow: inset -2px 0 var(--accent);
+}
+
+.pane.drop-into {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
 #panes .tabs {
   display: flex;
   flex: none;
@@ -781,7 +800,10 @@ button.activity-button.active:hover:not(:disabled) {
   text-decoration: line-through;
 }
 
+/* Fills the tab, which keeps the close button at its end. */
 .tab-title {
+  flex: 1;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

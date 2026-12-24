@@ -3,12 +3,14 @@
 // open tab, and + for a new tab.
 
 import { GLYPHS, icon } from "./icon";
+import { dragTabs, type TabDrop } from "./tabdrag";
 import type { ContextMenuPort, TabBarPort, TabView } from "../ports";
 
 export interface TabBarHandlers {
   onSelect(id: string): void;
   onClose(id: string): void;
   onNew(): void;
+  onDrop: TabDrop;
 }
 
 /** How much of the visible strip one press of ‹ or › scrolls. */
@@ -41,6 +43,8 @@ export class TabBar implements TabBarPort {
     const add = button("tab-new", "New tab", GLYPHS.plus, () => handlers.onNew());
     actions.append(this.left, this.right, this.list, add);
     root.replaceChildren(this.strip, actions);
+
+    dragTabs(this.strip, (id, pane, before) => handlers.onDrop(id, pane, before));
 
     this.strip.addEventListener("click", (event) => {
       const target = event.target as HTMLElement;

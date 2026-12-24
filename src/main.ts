@@ -114,6 +114,7 @@ async function main(): Promise<void> {
       inPane(pane, ".tabs"),
       {
         onSelect: (id) => app.selectTab(id),
+        onDrop: (id, to, before) => app.dropTab(id, to, before),
         onClose: (id) => void app.closeTab(id),
         onNew: () => {
           app.focusPane(pane);
