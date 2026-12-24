@@ -43,4 +43,4 @@ from `@codemirror/language-data` in step 1.
 ## State
 
 Go to Symbol is built (steps 1 and 2). ⌘R for Jot and Sublime, ⇧⌘O for VS Code (where Open
-Folder loses it), ⌘F12 for JetBrains. The sidebar view (step 3) is not built.
+Folder loses it), ⌘F12 for JetBrains. The sidebar view (step 3) is built too, in folder windows.

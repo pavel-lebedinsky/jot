@@ -735,3 +735,29 @@ describe("a restored pair of views", () => {
     expect(app.openTabs.map((tab) => editor.getText(tab.id))).toEqual(["text", "other text"]);
   });
 });
+
+describe("the outline view in a session", () => {
+  it("is saved so that older versions can still read it", async () => {
+    const backend = new FakeBackend();
+    const app = new App({
+      backend,
+      editor: new FakeEditor(),
+      dialogs: fakeDialogs(),
+      tabBar: { render: () => {} },
+      statusBar: { render: () => {} },
+      window: { setTitle: () => {} },
+    });
+    backend.restoreSession = () =>
+      Promise.resolve({
+        tabs: [],
+        activeTabId: null,
+        workspace: { ...DEFAULT_WORKSPACE, sidebarOutline: true },
+      });
+    expect((await app.start()).sidebarView).toBe("outline");
+    await app.flush();
+    expect(backend.manifests.at(-1)?.workspace).toMatchObject({
+      sidebarView: "files",
+      sidebarOutline: true,
+    });
+  });
+});

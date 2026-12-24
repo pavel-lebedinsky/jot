@@ -65,6 +65,7 @@ export const COMMANDS = [
   { id: "command_palette", title: "View: Command Palette…", shortcut: "Shift+CmdOrCtrl+P" },
   { id: "toggle_sidebar", title: "View: Toggle Sidebar", shortcut: "CmdOrCtrl+Backslash" },
   { id: "show_files", title: "View: Show Files", shortcut: "Shift+CmdOrCtrl+E" },
+  { id: "show_outline", title: "View: Show Outline" },
   { id: "show_commit", title: "View: Show Commit", shortcut: "CmdOrCtrl+K" },
   { id: "toggle_word_wrap", title: "View: Toggle Word Wrap", shortcut: "Alt+Z" },
   { id: "toggle_minimap", title: "View: Toggle Minimap" },

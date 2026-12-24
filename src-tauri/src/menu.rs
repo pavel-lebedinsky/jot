@@ -160,6 +160,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
             &separator()?,
             &item("toggle_sidebar", "Toggle Sidebar")?,
             &item("show_files", "Show Files")?,
+            &item("show_outline", "Show Outline")?,
             &item("toggle_word_wrap", "Toggle Word Wrap")?,
             &item("toggle_minimap", "Toggle Minimap")?,
             &separator()?,

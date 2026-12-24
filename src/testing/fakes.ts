@@ -368,6 +368,8 @@ export class FakeSidebar implements SidebarPort {
   view: string | null = null;
   activePath: string | null = null;
   replaceShown = 0;
+  outlineShown = false;
+  renderOutline(): void {}
   showReplace(): void {
     this.replaceShown += 1;
   }

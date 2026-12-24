@@ -112,6 +112,8 @@ pub struct WorkspaceState {
     pub sidebar_width: Option<u32>,
     /// The panes of a split view are one above the other.
     pub split_down: bool,
+    /// The sidebar shows the outline; `sidebar_view` then says `Files`.
+    pub sidebar_outline: bool,
     /// The first pane's percentage of a split view.
     pub split_share: Option<u32>,
     /// This window's zoom of the editor's text, in font-size steps.
@@ -150,6 +152,7 @@ impl Manifest {
                 sidebar_view: SidebarView::Files,
                 sidebar_width: None,
                 split_down: false,
+                sidebar_outline: false,
                 split_share: None,
                 zoom: 0,
                 markdown_zoom: 0,
@@ -661,6 +664,7 @@ mod tests {
             sidebar_view: SidebarView::Search,
             sidebar_width: Some(320),
             split_down: false,
+            sidebar_outline: false,
             split_share: None,
             zoom: 2,
             markdown_zoom: -1,

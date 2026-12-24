@@ -7,6 +7,8 @@
 import { SIDEBAR, collapsesAt } from "../core/layout";
 import { basename, errorMessage } from "../core/text";
 import type { DirEntry, SearchQuery, SearchResults, SidebarView } from "../core/types";
+import type { OutlineState } from "../ports";
+import { OutlinePanel } from "./outlinepanel";
 import type { Location } from "../ports";
 import type { SidebarPort } from "../workspace";
 import { type GitStates, STATE_LABELS } from "../core/gitstatus";
@@ -24,6 +26,10 @@ export interface SidebarHandlers {
   openFile(path: string, location?: Location): void;
   /** Right-click on the file tree, with the selected rows in selection order. */
   showContextMenu(selection: TreeItem[]): void;
+  /** A symbol in the outline was picked. */
+  openSymbol(location: Location): void;
+  /** The outline came into view, and needs its symbols. */
+  outlineOpened(): void;
   /** An activity bar button was clicked. */
   activateView(view: SidebarView): void;
   collapse(): void;
@@ -64,11 +70,20 @@ const VIEWS: Record<SidebarView, { title: string; label: string; command: string
       command: "show_commit",
       icon: '<circle cx="12" cy="12" r="4"/><path d="M3 12h5M16 12h5"/>',
     },
+    outline: {
+      title: "Outline",
+      label: "Outline",
+      command: "show_outline",
+      icon: '<path d="M4 6h16M9 12h11M9 18h11"/>',
+    },
   };
 
 export class Sidebar implements SidebarPort {
   private readonly tree: FileTree;
   private readonly searchPanel: FolderSearchPanel;
+  private readonly outlinePanel: OutlinePanel;
+  private readonly onOutlineOpened: () => void;
+  private outlineWasShown = false;
   private readonly buttons: Record<SidebarView, HTMLButtonElement>;
   private readonly title = element("span", "sidebar-title");
   private readonly badge = element("span", "activity-badge");
@@ -90,11 +105,17 @@ export class Sidebar implements SidebarPort {
       files: activityButton("files", () => handlers.activateView("files")),
       search: activityButton("search", () => handlers.activateView("search")),
       commit: activityButton("commit", () => handlers.activateView("commit")),
+      outline: activityButton("outline", () => handlers.activateView("outline")),
     };
     this.badge.hidden = true;
     this.buttons.commit.append(this.badge);
     this.buttons.commit.hidden = true;
-    activityBar.append(this.buttons.files, this.buttons.search, this.buttons.commit);
+    activityBar.append(
+      this.buttons.files,
+      this.buttons.search,
+      this.buttons.commit,
+      this.buttons.outline,
+    );
 
     const header = element("div", "sidebar-header");
     const collapse = element("button", "sidebar-collapse");
@@ -107,7 +128,15 @@ export class Sidebar implements SidebarPort {
 
     this.tree = new FileTree(handlers);
     this.searchPanel = new FolderSearchPanel(handlers);
-    panel.append(header, this.tree.element, this.searchPanel.element, commitPanel.element);
+    this.outlinePanel = new OutlinePanel((location) => handlers.openSymbol(location));
+    this.onOutlineOpened = () => handlers.outlineOpened();
+    panel.append(
+      header,
+      this.tree.element,
+      this.searchPanel.element,
+      commitPanel.element,
+      this.outlinePanel.element,
+    );
 
     attachSash(sash, panel, handlers, (collapsed) => {
       panel.classList.toggle("collapsing", collapsed);
@@ -140,6 +169,15 @@ export class Sidebar implements SidebarPort {
     if (!focus) return;
     if (this.shownView === "search") this.searchPanel.focus();
     else if (this.shownView === "commit") this.commitPanel.focus();
+    else if (this.shownView === "outline") this.outlinePanel.focus();
+  }
+
+  get outlineShown(): boolean {
+    return this.hasFolder && this.visible && this.shownView === "outline";
+  }
+
+  renderOutline(state: OutlineState): void {
+    this.outlinePanel.render(state);
   }
 
   /** Whether the folder is a repository, and how many files are changed. */
@@ -162,6 +200,7 @@ export class Sidebar implements SidebarPort {
     this.tree.element.hidden = view !== "files";
     this.searchPanel.element.hidden = view !== "search";
     this.commitPanel.element.hidden = view !== "commit";
+    this.outlinePanel.element.hidden = view !== "outline";
     this.renderButtons();
   }
 
@@ -193,6 +232,10 @@ export class Sidebar implements SidebarPort {
       button.classList.toggle("active", active);
       button.setAttribute("aria-pressed", String(active));
     }
+    // Every change of what is on screen ends up here.
+    const outline = this.outlineShown;
+    if (outline && !this.outlineWasShown) this.onOutlineOpened();
+    this.outlineWasShown = outline;
   }
 }
 

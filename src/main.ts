@@ -84,6 +84,7 @@ async function main(): Promise<void> {
       onViewChanged: () => {
         app.onViewChanged();
         markdown.selectionChanged();
+        outline.schedule();
       },
       onZoom: (steps) => markdown.zoomBy(steps),
       markdown: {
@@ -264,6 +265,9 @@ async function main(): Promise<void> {
       search: (query) => workspace.search(query),
       replaceAll: (request) => replace.all(request),
       openFile: (path, location) => void app.openPath(path, location),
+      openSymbol: (location) => outline.open(location),
+      // Later, as the sidebar says so while it is still being set up.
+      outlineOpened: () => queueMicrotask(() => outline.refresh()),
       showContextMenu: (selection) =>
         void tauriContextMenu.show(
           treeMenu(
@@ -380,7 +384,14 @@ async function main(): Promise<void> {
     },
   });
   const formats = new Formats({ app, picker, dialogs });
-  const outline = new Outline({ app, editor, picker, dialogs });
+  const outline: Outline = new Outline({
+    app,
+    editor,
+    picker,
+    dialogs,
+    view: sidebar,
+    showText: () => markdown.showText(),
+  });
   const handlers = createCommandHandlers({
     outline,
     formats,
@@ -450,6 +461,8 @@ async function main(): Promise<void> {
   });
 
   app.onTabsChanged(() => markdown.update());
+  app.onTabsChanged(() => outline.schedule());
+  app.onTextEdited(() => outline.schedule());
   app.onTextEdited(() => {
     if (markdown.previewing) markdown.update();
   });

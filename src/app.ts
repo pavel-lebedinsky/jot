@@ -128,7 +128,8 @@ export class App {
     for (const tab of session.tabs) this.relink(tab, session.tabs);
     // A pane whose tabs did not come back is not kept.
     this.tabs.settle();
-    this.workspaceState = session.workspace;
+    const { sidebarOutline, ...workspace } = session.workspace;
+    this.workspaceState = sidebarOutline ? { ...workspace, sidebarView: "outline" } : workspace;
     const restoredActive =
       session.activeTabId === null ? undefined : this.tabs.get(session.activeTabId)?.id;
     const activeId = restoredActive ?? this.tabs.all[0]?.id;
@@ -812,7 +813,10 @@ export class App {
       ...(this.tabs.split && {
         otherActiveTabId: this.tabs.activeIn(this.tabs.focusedPane === 0 ? 1 : 0),
       }),
-      workspace: this.workspaceState,
+      workspace:
+        this.workspaceState.sidebarView === "outline"
+          ? { ...this.workspaceState, sidebarView: "files", sidebarOutline: true }
+          : this.workspaceState,
       tabs: this.tabs.all.map((tab) => ({
         id: tab.id,
         path: tab.path,

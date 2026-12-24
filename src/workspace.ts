@@ -5,7 +5,7 @@ import type { App } from "./app";
 import { clampSidebarWidth, collapsesAt } from "./core/layout";
 import { basename, errorMessage, joinPath } from "./core/text";
 import type { SearchQuery, SearchResults, SidebarView, WorkspaceState } from "./core/types";
-import type { Backend, Dialogs } from "./ports";
+import type { Backend, Dialogs, OutlineState } from "./ports";
 
 export interface SidebarPort {
   setVisible(visible: boolean): void;
@@ -16,6 +16,9 @@ export interface SidebarPort {
   setActivePath(path: string | null): void;
   /** Opens the replace box of the search view. */
   showReplace(): void;
+  renderOutline(state: OutlineState): void;
+  /** Whether the outline view is on screen. */
+  readonly outlineShown: boolean;
   refresh(): void;
 }
 

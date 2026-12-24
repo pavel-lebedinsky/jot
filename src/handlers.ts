@@ -127,6 +127,11 @@ export function createCommandHandlers(deps: HandlerDeps): CommandHandlers {
     toggle_sidebar: () => workspace.toggleSidebar(),
     show_files: () => workspace.setSidebarView("files"),
     show_commit: () => workspace.setSidebarView("commit", true),
+    // The sidebar belongs to folder windows; elsewhere the list is a picker.
+    show_outline: () =>
+      workspace.folder === null
+        ? deps.outline.goToSymbol()
+        : workspace.setSidebarView("outline", true),
     toggle_word_wrap: () => preferences.toggleWordWrap(),
     toggle_minimap: () => preferences.toggleMinimap(),
     markdown_source: () => markdown.setMode("source"),

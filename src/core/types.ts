@@ -42,7 +42,7 @@ export interface TabRecord extends ViewState {
   linkedTo?: string | null;
 }
 
-export type SidebarView = "files" | "search" | "commit";
+export type SidebarView = "files" | "search" | "commit" | "outline";
 
 export interface WorkspaceState {
   folder: string | null;
@@ -52,6 +52,11 @@ export interface WorkspaceState {
   sidebarWidth: number | null;
   /** The panes of a split view are one above the other. */
   splitDown?: boolean;
+  /**
+   * How the outline view is saved: older versions cannot read a session that
+   * names a view they do not have, so `sidebarView` says `files` there.
+   */
+  sidebarOutline?: boolean;
   /** The first pane's percentage of a split view. */
   splitShare?: number | null;
   /** This window's zoom of the editor's text, in font-size steps. */

@@ -136,3 +136,21 @@ test("Go to Symbol lists a file's headings and jumps", async ({ page }) => {
   await page.keyboard.press("Enter");
   await expect(page.locator("#status")).toContainText("Ln 133");
 });
+
+test("the outline follows the file and the cursor, and jumps", async ({ page }) => {
+  const content = "# One\n\ntext\n\n## Two\n\nmore\n";
+  const errors = await open(page, {
+    theme: "light",
+    folder: true,
+    tabs: [{ path: "/p/a.md", content }],
+  });
+  await page.evaluate(() => window.menu("show_outline"));
+  const rows = page.locator(".outline-row");
+  await expect(rows.locator(".outline-name")).toHaveText(["One", "Two"]);
+  await rows.nth(1).click();
+  await expect(rows.nth(1)).toHaveClass(/current/);
+  await page.keyboard.press("End");
+  await page.keyboard.type(" more words");
+  await expect(rows.locator(".outline-name")).toHaveText(["One", "Two more words"]);
+  expect(errors).toEqual([]);
+});

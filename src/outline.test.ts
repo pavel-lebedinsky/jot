@@ -10,13 +10,17 @@ function setup(list: SymbolList | null) {
   const reveal = vi.fn();
   const dialogs = fakeDialogs();
   dialogs.showInfo = vi.fn(() => Promise.resolve());
+  const view = { outlineShown: true, renderOutline: vi.fn() };
+  const showText = vi.fn();
   const outline = new Outline({
     app: { activeTab: { id: "t" } as OpenTab },
     editor: { symbols: () => list, reveal },
     picker,
     dialogs,
+    view,
+    showText,
   });
-  return { outline, picker, reveal, dialogs };
+  return { outline, picker, reveal, dialogs, view, showText };
 }
 
 const symbol = { name: "f", kind: "function", depth: 1, line: 3, column: 2, length: 1 };
@@ -43,5 +47,36 @@ describe("go to symbol", () => {
       await outline.goToSymbol();
       expect(dialogs.showInfo).toHaveBeenCalledWith(expect.stringContaining(message));
     }
+  });
+});
+
+describe("the outline view", () => {
+  const list = { symbols: [symbol], current: 0, partial: false };
+
+  it("catches up once after a burst of changes, and only while shown", () => {
+    vi.useFakeTimers();
+    const { outline, view } = setup(list);
+    outline.schedule();
+    outline.schedule();
+    vi.runAllTimers();
+    expect(view.renderOutline).toHaveBeenCalledTimes(1);
+    view.outlineShown = false;
+    outline.schedule();
+    outline.refresh();
+    vi.runAllTimers();
+    expect(view.renderOutline).toHaveBeenCalledTimes(1);
+    vi.useRealTimers();
+  });
+
+  it("says why it is empty, and brings the text up before jumping", () => {
+    const { outline, view, reveal, showText } = setup(null);
+    outline.refresh();
+    expect(view.renderOutline).toHaveBeenCalledWith({
+      list: null,
+      message: "Symbols cannot be read in this kind of file.",
+    });
+    outline.open({ line: 1, column: 0, length: 0 });
+    expect(showText).toHaveBeenCalled();
+    expect(reveal).toHaveBeenCalledWith("t", { line: 1, column: 0, length: 0 });
   });
 });

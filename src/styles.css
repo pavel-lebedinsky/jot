@@ -2596,3 +2596,62 @@ mark {
   margin: 0 0.2em 0 0;
   vertical-align: middle;
 }
+
+/* ----------------------------------------------------------- outline -- */
+
+.outline {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 4px 0;
+  outline: none;
+}
+
+.outline[hidden] {
+  display: none;
+}
+
+.outline-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  width: 100%;
+  padding-block: 3px;
+  padding-right: 8px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+}
+
+.outline-row:hover,
+.outline-row:focus-visible {
+  background: var(--hover-bg);
+}
+
+.outline-row.current {
+  background: var(--tab-active-bg);
+  box-shadow: inset 2px 0 var(--accent);
+}
+
+.outline-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.outline-kind,
+.outline-note {
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.outline-kind {
+  margin-left: auto;
+}
+
+.outline-note {
+  margin: 6px 12px;
+}

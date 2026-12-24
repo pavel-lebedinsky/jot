@@ -368,3 +368,9 @@ export interface StatusBarPort {
 export interface WindowPort {
   setTitle(title: string): void;
 }
+
+/** What the outline view shows: a list of symbols, or why there is none. */
+export interface OutlineState {
+  list: SymbolList | null;
+  message: string | null;
+}
