@@ -56,8 +56,11 @@ export class StatusBar implements StatusBarPort {
     this.branch.hidden = true;
     const right = document.createElement("span");
     right.className = "status-right";
-    right.append(this.progress, this.branch, this.views, this.details);
-    root.append(this.position, right);
+    right.append(this.progress, this.views, this.details);
+    const left = document.createElement("span");
+    left.className = "status-left";
+    left.append(this.branch, this.position);
+    root.append(left, right);
   }
 
   /** Shows the Git branch; `null` hides it. */

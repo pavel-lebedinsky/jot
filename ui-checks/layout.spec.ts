@@ -169,3 +169,20 @@ test("New File and New Folder are in the Files view's header", async ({ page }) 
   await expect(page.locator(".sidebar-create").first()).toBeHidden();
   expect(errors).toEqual([]);
 });
+
+test("the branch is at the left end of the status bar", async ({ page }) => {
+  const errors = await open(page, { theme: "light", tabs: [TABS.text] });
+  // No repository behind the stand-in backend: show the control by hand.
+  await page.locator(".status-branch").evaluate((branch: HTMLElement) => {
+    branch.hidden = false;
+    branch.textContent = "a-very-long-branch-name-that-goes-on-and-on-and-on";
+  });
+  await page.setViewportSize({ width: 600, height: 400 });
+  const branch = await box(page.locator(".status-branch"));
+  const views = await box(page.locator(".status-views"));
+  expect(branch.x).toBeLessThan(20);
+  expect(branch.right).toBeLessThan(views.x);
+  await expectInWindow(page, "#status");
+  expect((await box(page.locator(".status-details"))).right).toBeLessThanOrEqual(600);
+  expect(errors).toEqual([]);
+});

@@ -1276,6 +1276,7 @@ mark {
   white-space: pre;
 }
 
+.status-left,
 .status-right {
   display: flex;
   flex: 0 1 auto;
