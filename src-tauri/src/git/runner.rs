@@ -57,6 +57,8 @@ pub struct Git<'a> {
     args: Vec<OsString>,
     input: Option<&'a [u8]>,
     limit: Limit,
+    env: Vec<(&'static str, OsString)>,
+    progress: Option<Progress>,
     /** Whether `--` has been added: revisions end there, paths start there. */
     separated: bool,
 }
@@ -85,6 +87,8 @@ impl<'a> Git<'a> {
             args: Vec::new(),
             input: None,
             limit: Limit::Quick,
+            env: Vec::new(),
+            progress: None,
             separated: false,
         }
     }
@@ -159,6 +163,19 @@ impl<'a> Git<'a> {
         self
     }
 
+    /// Sets an environment variable for this command only.
+    pub fn env(mut self, key: &'static str, value: impl AsRef<OsStr>) -> Self {
+        self.env.push((key, value.as_ref().to_owned()));
+        self
+    }
+
+    /// Calls `listener` with each progress line as Git reports it (the
+    /// command needs `--progress`). Those lines are left out of errors.
+    pub fn progress(mut self, listener: Progress) -> Self {
+        self.progress = Some(listener);
+        self
+    }
+
     /// Runs it; the output must be UTF-8.
     pub fn text(self) -> Result<String> {
         let dir = self.dir.to_path_buf();
@@ -185,6 +202,8 @@ impl<'a> Git<'a> {
             self.input,
             self.limit.duration(),
             cancel.as_ref().map(|running| &*running.flag),
+            &self.env,
+            self.progress,
         )
     }
 }
@@ -254,6 +273,8 @@ fn execute(
     input: Option<&[u8]>,
     timeout: Duration,
     cancel: Option<&AtomicBool>,
+    env: &[(&'static str, OsString)],
+    progress: Option<Progress>,
 ) -> Result<Vec<u8>> {
     let executable =
         executable().ok_or_else(|| AppError::Unavailable("git is not installed".into()))?;
@@ -268,6 +289,7 @@ fn execute(
         .env("GIT_OPTIONAL_LOCKS", "0")
         // Stable messages.
         .env("LC_ALL", "C")
+        .envs(env.iter().map(|(key, value)| (key, value)))
         .stdin(if input.is_some() {
             Stdio::piped()
         } else {
@@ -290,7 +312,11 @@ fn execute(
     // Drain both pipes while waiting, or a chatty command would block on a
     // full pipe.
     let stdout = drain(child.stdout.take());
-    let stderr = drain(child.stderr.take());
+    let reports_progress = progress.is_some();
+    let stderr = match progress {
+        Some(listener) => follow(child.stderr.take(), listener),
+        None => drain(child.stderr.take()),
+    };
 
     let started = Instant::now();
     // Quick commands are noticed at once; long ones are checked less often.
@@ -329,15 +355,78 @@ fn execute(
     if status.success() {
         return Ok(output);
     }
-    let message = String::from_utf8_lossy(&stderr.join().unwrap_or_default())
-        .trim()
-        .to_owned();
+    let stderr = stderr.join().unwrap_or_default();
+    let mut message = String::from_utf8_lossy(&stderr).into_owned();
+    if reports_progress {
+        message = without_progress(&message);
+    }
+    let message = message.trim().to_owned();
     Err(AppError::Unavailable(if message.is_empty() {
         let args: Vec<_> = args.iter().map(|arg| arg.to_string_lossy()).collect();
         format!("git {} failed", args.join(" "))
     } else {
         message
     }))
+}
+
+/// Receives Git's progress lines as they are written.
+pub type Progress = Box<dyn Fn(&str) + Send>;
+
+/// Like [`drain`], also handing `listener` each progress line. Git rewrites a
+/// progress line in place, so `\r` ends one as `\n` does.
+fn follow(
+    pipe: Option<impl Read + Send + 'static>,
+    listener: Progress,
+) -> thread::JoinHandle<Vec<u8>> {
+    thread::spawn(move || {
+        let mut bytes = Vec::new();
+        let Some(mut pipe) = pipe else {
+            return bytes;
+        };
+        let mut start = 0;
+        let mut chunk = [0; 4096];
+        while let Ok(read @ 1..) = pipe.read(&mut chunk) {
+            bytes.extend_from_slice(&chunk[..read]);
+            while let Some(end) = bytes[start..]
+                .iter()
+                .position(|byte| matches!(byte, b'\r' | b'\n'))
+            {
+                let line = String::from_utf8_lossy(&bytes[start..start + end]);
+                if is_progress(&line) {
+                    listener(line.trim());
+                }
+                start += end + 1;
+            }
+        }
+        bytes
+    })
+}
+
+/// Whether a line of Git's stderr reports progress rather than a result.
+fn is_progress(line: &str) -> bool {
+    const STAGES: &[&str] = &[
+        "Enumerating objects",
+        "Counting objects",
+        "Compressing objects",
+        "Writing objects",
+        "Receiving objects",
+        "Resolving deltas",
+        "Unpacking objects",
+        "Updating files",
+        "Delta compression",
+        "Total ",
+    ];
+    let line = line.trim();
+    let line = line.strip_prefix("remote: ").unwrap_or(line);
+    STAGES.iter().any(|stage| line.starts_with(stage))
+}
+
+fn without_progress(message: &str) -> String {
+    message
+        .split(['\r', '\n'])
+        .filter(|line| !line.trim().is_empty() && !is_progress(line))
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 fn drain(pipe: Option<impl Read + Send + 'static>) -> thread::JoinHandle<Vec<u8>> {
@@ -470,6 +559,8 @@ mod tests {
             None,
             Duration::from_millis(100),
             None,
+            &[],
+            None,
         );
         if cfg!(unix) {
             assert!(error.unwrap_err().to_string().contains("took longer"));
@@ -532,5 +623,16 @@ mod tests {
     #[test]
     fn this_machine_has_a_usable_git() {
         assert!(available());
+    }
+
+    #[test]
+    fn progress_lines_are_told_apart_from_results() {
+        let stderr = "remote: Counting objects: 3, done.\n\
+                      Writing objects:  50% (1/2)\rWriting objects: 100% (2/2), done.\n\
+                      remote: you shall not pass\nerror: failed to push some refs\n";
+        assert_eq!(
+            without_progress(stderr),
+            "remote: you shall not pass\nerror: failed to push some refs"
+        );
     }
 }

@@ -233,18 +233,19 @@ In a folder inside a Git repository, Jot shows Git state (it needs `git` 2.25 or
 - **Git menu**: Fetch, Pull (your own `pull.rebase` setting applies), Push… (lists the commits
   that will go out; a branch without an upstream is published to `origin`; a rejected push
   offers to pull first), Cancel, Stash Changes… / Unstash Changes… (pop or apply), and Abort
-  Merge or Rebase…. While a fetch, pull or push runs the status bar says so; click it to cancel.
+  Merge or Rebase…. While a fetch, pull or push runs the status bar says so, with Git's
+  progress; click it to cancel.
 - **Git Log** (_Git → Show Log…_) opens its own view over the editor, in the manner of
   JetBrains' Git tool window. A table of commits (branch, remote and tag labels, subject,
   author, age) fills the top, 100 more loading as you scroll. Colored branch tracks run down
   its left side, showing where branches start and merge (a ring marks a merge commit); "All
-  branches" shows every branch side by side. They are left out while filtering by text or
-  author, which leaves gaps Git cannot bridge. Below it, the selected commit's
+  branches" shows every branch side by side. While
+  filtering by text or author, each commit is joined to its nearest ancestors that match. Below it, the selected commit's
   changed files are on the left and its full message, author, date and parents on the right.
   Filter by message text, author, or branch (current, all, or any). Double-click a file for its
   diff against the commit's first parent (merge commits too). Right-click a commit for Copy
   Hash, Copy Message and New Branch from Here…; right-click a file for Show Diff, Compare with
-  Local, Open Local File, Show History for File and Copy Path. ↑/↓/Page keys move; Enter (or
+  Local, Open This Version, Open Local File, Show History for File and Copy Path. ↑/↓/Page keys move; Enter (or
   →) opens a commit's only file, or moves to its file list, where ↑/↓ and Enter work the same
   and ← goes back. Esc clears a search field, otherwise closes.
 - **File and folder history** (_Show History_ in the editor's and the file tree's right-click
@@ -253,19 +254,24 @@ In a folder inside a Git repository, Jot shows Git state (it needs `git` 2.25 or
   press Enter, to see its change to that file; _Compare with Local_ puts the old version beside
   the file you are editing. **Compare → With Branch… / With Revision…** compare the active file
   with another version.
+- **Open This Version** (right-click a file of a commit in the log) shows the file as it was in
+  a read-only tab named `name.ts @ 1a2b3c4`. The tab comes back after a restart; **Save As**
+  writes a copy and opens it.
 - **Blame** (_Git → Toggle Blame_): a gutter beside the line numbers with the author and date of
   each line, shaded by age. Hover for the commit message, click for the commit's actions. It
   blames the text in the editor, so lines you typed read "Not Committed Yet".
 
 Jot runs the `git` command, so your own Git config, SSH keys and credential helpers apply.
-It never waits for a password prompt (`GIT_TERMINAL_PROMPT=0`) and never takes the index lock
+When an HTTPS remote needs a user name or password that no credential helper has, Jot asks
+for it (Git's helper, if you have one, saves it; Jot does not). A passphrase for an SSH key is
+not asked for: load the key into your SSH agent.
+It never waits for a terminal prompt (`GIT_TERMINAL_PROMPT=0`) and never takes the index lock
 for status reads (`GIT_OPTIONAL_LOCKS=0`), so it does not get in the way of Git in a terminal.
 The status refreshes on start, when a file is saved and when the window gets focus.
 
 The plan is in [`docs/plans/git.md`](docs/plans/git.md); how to test all of this by hand,
 with throwaway repositories from `scripts/git-fixtures.sh`, is in
-[`docs/plans/git-e2e.md`](docs/plans/git-e2e.md). Not done:
-read-only tabs for old versions, asking for HTTPS passwords (use a credential helper or SSH).
+[`docs/plans/git-e2e.md`](docs/plans/git-e2e.md).
 
 ### Settings
 
@@ -420,7 +426,8 @@ src-tauri/src/           Backend (Rust)
   git/                   The `git` command: runner (one `Git` builder for every call: time
                          limits, per-repository cancel, user values after
                          `--end-of-options`, no console window on Windows), status parsing, commit and rollback, branches and
-                         remotes, log and blame
+                         remotes, log and blame, and `askpass` (Jot's binary asking the window for a password)
+  prompts.rs             Progress lines and password questions of fetch, pull and push
   dircompare.rs          Comparing two or three folders: which files differ or are missing
   lifecycle.rs           Close and quit handshakes: windows save before they go away
   menu.rs                Native menu bar

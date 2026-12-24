@@ -38,7 +38,11 @@ export class Picker implements PickerPort {
     });
   }
 
-  ask(options: { placeholder: string; initial?: string }): Promise<string | null> {
+  ask(options: {
+    placeholder: string;
+    initial?: string;
+    secret?: boolean;
+  }): Promise<string | null> {
     this.cancel?.();
     return new Promise<string | null>((resolve) => {
       const input = this.input;
@@ -47,6 +51,9 @@ export class Picker implements PickerPort {
         this.list.hidden = false;
         input.removeEventListener("keydown", onKey);
         this.cancel = null;
+        // A password is not left behind in the box.
+        this.input.type = "text";
+        this.input.value = "";
         resolve(value);
         this.onClosed();
       };
@@ -60,6 +67,7 @@ export class Picker implements PickerPort {
       this.list.replaceChildren();
       this.list.hidden = true;
       input.placeholder = options.placeholder;
+      input.type = options.secret ? "password" : "text";
       input.value = options.initial ?? "";
       input.addEventListener("keydown", onKey);
       this.backdrop.hidden = false;

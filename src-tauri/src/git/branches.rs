@@ -4,6 +4,8 @@ use std::path::Path;
 
 use serde::Serialize;
 
+use super::askpass::{self, Ask};
+use super::runner::Progress;
 use super::runner::{self, Git, Limit, run};
 use crate::error::{AppError, Result};
 
@@ -195,23 +197,27 @@ pub fn stash_apply(folder: &Path, index: usize, pop: bool) -> Result<String> {
         .lossy()
 }
 
-pub fn fetch(folder: &Path) -> Result<String> {
-    network(folder, &["fetch", "--all", "--prune"])
+pub fn fetch(folder: &Path, watch: Watch) -> Result<String> {
+    network(folder, &["fetch", "--progress", "--all", "--prune"], watch)
 }
 
 /// Pulls with the user's own `pull.rebase` setting; without one, Git's
 /// default (a merge, or an error that asks to choose) applies.
-pub fn pull(folder: &Path) -> Result<String> {
-    network(folder, &["pull", "--no-edit"])
+pub fn pull(folder: &Path, watch: Watch) -> Result<String> {
+    network(folder, &["pull", "--progress", "--no-edit"], watch)
 }
 
 /// Pushes the current branch, setting its upstream first if it has none.
-pub fn push(folder: &Path) -> Result<String> {
+pub fn push(folder: &Path, watch: Watch) -> Result<String> {
     if has_upstream(folder) {
-        return network(folder, &["push"]);
+        return network(folder, &["push", "--progress"], watch);
     }
     let remote = push_remote(folder)?;
-    network(folder, &["push", "--set-upstream", &remote, "HEAD"])
+    network(
+        folder,
+        &["push", "--progress", "--set-upstream", &remote, "HEAD"],
+        watch,
+    )
 }
 
 /// Where a branch without an upstream goes: `remote.pushDefault` if set,
@@ -243,8 +249,47 @@ fn has_upstream(folder: &Path) -> bool {
     run(folder, &["rev-parse", "--abbrev-ref", "@{u}"]).is_ok()
 }
 
-fn network(folder: &Path, args: &[&str]) -> Result<String> {
-    Git::new(folder).args(args).limit(Limit::Network).lossy()
+/// How the window follows a fetch, pull or push.
+#[derive(Default)]
+pub struct Watch {
+    /// Told each progress line.
+    pub progress: Option<Progress>,
+    /// Asks for an HTTPS user name or password.
+    pub ask: Option<Ask>,
+}
+
+fn network(folder: &Path, args: &[&str], watch: Watch) -> Result<String> {
+    let mut git = Git::new(folder).args(args).limit(Limit::Network);
+    if let Some(progress) = watch.progress {
+        git = git.progress(progress);
+    }
+    // Someone who has set up their own way of asking keeps it.
+    let server = match watch.ask {
+        Some(ask) if !has_own_askpass(folder) => Some(
+            askpass::Server::start(ask)
+                .map_err(|err| AppError::Unavailable(format!("cannot ask for passwords: {err}")))?,
+        ),
+        _ => None,
+    };
+    if let Some(server) = &server {
+        let helper = std::env::current_exe()
+            .map_err(|err| AppError::Unavailable(format!("cannot ask for passwords: {err}")))?;
+        git = git
+            .env("GIT_ASKPASS", helper)
+            .env(askpass::ENV, server.address());
+    }
+    git.lossy().map_err(|error| {
+        if server.is_some_and(|server| server.declined()) {
+            AppError::Unavailable("cancelled".into())
+        } else {
+            error
+        }
+    })
+}
+
+fn has_own_askpass(folder: &Path) -> bool {
+    std::env::var_os("GIT_ASKPASS").is_some()
+        || run(folder, &["config", "--get", "core.askPass"]).is_ok()
 }
 
 /// Subjects of the commits a push would send; all of them if the branch has
@@ -446,7 +491,7 @@ mod tests {
         let root = dir.path();
         assert_eq!(outgoing(root).unwrap(), vec!["first"]);
 
-        push(root).unwrap();
+        push(root, Watch::default()).unwrap();
 
         let branches = list(root).unwrap();
         assert!(branches.iter().any(|b| b.name == "origin/main" && b.remote));
@@ -466,7 +511,7 @@ mod tests {
     fn fetches_pulls_and_rejects_a_non_fast_forward_push() {
         let (dir, remote) = with_remote();
         let root = dir.path();
-        push(root).unwrap();
+        push(root, Watch::default()).unwrap();
 
         // Someone else pushes first.
         let other = tempfile::tempdir().unwrap();
@@ -480,16 +525,16 @@ mod tests {
 
         fs::write(root.join("mine"), "m").unwrap();
         commit_all(root, "mine");
-        let error = push(root).unwrap_err().to_string();
+        let error = push(root, Watch::default()).unwrap_err().to_string();
         assert!(
             error.contains("rejected") || error.contains("non-fast-forward"),
             "{error}"
         );
 
-        fetch(root).unwrap();
+        fetch(root, Watch::default()).unwrap();
         run(root, &["config", "pull.rebase", "true"]).unwrap();
-        pull(root).unwrap();
-        push(root).unwrap();
+        pull(root, Watch::default()).unwrap();
+        push(root, Watch::default()).unwrap();
         assert!(root.join("theirs").exists());
         assert!(outgoing(root).unwrap().is_empty());
     }
@@ -502,7 +547,7 @@ mod tests {
         run(root, &["push", "-q", "origin", "shared"]).unwrap();
         checkout(root, "main", false).unwrap();
         delete(root, "shared", true).unwrap();
-        fetch(root).unwrap();
+        fetch(root, Watch::default()).unwrap();
 
         checkout(root, "origin/shared", true).unwrap();
 
@@ -532,7 +577,7 @@ mod tests {
         let (dir, _origin) = with_remote();
         let root = dir.path();
         run(root, &["remote", "rename", "origin", "upstream"]).unwrap();
-        push(root).unwrap();
+        push(root, Watch::default()).unwrap();
         let branches = list(root).unwrap();
         assert!(
             branches
@@ -558,5 +603,23 @@ mod tests {
         let error = checkout(dir.path(), "--orphan=x", false).unwrap_err();
         assert!(error.to_string().contains("--orphan=x"), "{error}");
         assert!(list(dir.path()).unwrap().iter().all(|b| b.name != "x"));
+    }
+
+    #[test]
+    fn a_push_reports_its_progress() {
+        let (dir, _remote) = with_remote();
+        let (told, lines) = std::sync::mpsc::channel();
+        let watch = Watch {
+            progress: Some(Box::new(move |line| told.send(line.to_owned()).unwrap())),
+            ask: None,
+        };
+
+        push(dir.path(), watch).unwrap();
+
+        let lines: Vec<String> = lines.try_iter().collect();
+        assert!(
+            lines.iter().any(|line| line.starts_with("Writing objects")),
+            "{lines:?}"
+        );
     }
 }

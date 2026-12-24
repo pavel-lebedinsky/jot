@@ -1,6 +1,7 @@
 //! Git support, through the local `git` command: running it (`runner`),
 //! the status of a working tree (`status`), and reading old versions of files.
 
+pub mod askpass;
 pub mod branches;
 mod commit;
 pub mod history;

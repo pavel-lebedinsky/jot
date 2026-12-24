@@ -146,7 +146,7 @@ export class Compare {
     const result = await this.deps.view.showDiff({
       title: `Selection in ${tab.title} ↔ Clipboard`,
       fileName: tab.path === null ? null : basename(tab.path),
-      left: { title: `${tab.title} (selection)`, text: selection.text, editable: true },
+      left: { title: `${tab.title} (selection)`, text: selection.text, editable: !tab.readOnly },
       right: { title: "Clipboard", text: normalizeNewlines(text), editable: false },
     });
     if (result.left !== selection.text) {
@@ -229,6 +229,10 @@ export class Compare {
   async resolveConflicts(): Promise<boolean> {
     const tab = this.anyTab();
     if (!tab) return false;
+    if (tab.readOnly) {
+      void this.deps.dialogs.showInfo(`"${tab.title}" is read-only.`);
+      return false;
+    }
     const conflicted = parseConflicts(this.deps.editor.getText(tab.id));
     if (conflicted === null) {
       void this.deps.dialogs.showInfo(`"${tab.title}" has no Git conflict markers.`);
@@ -391,7 +395,11 @@ export class Compare {
   ): Promise<void> {
     if (this.deps.view.isOpen) return;
     const current = normalizeNewlines(this.deps.editor.getText(tab.id));
-    const mine: DiffSide = { title: `${tab.title} (current)`, text: current, editable: true };
+    const mine: DiffSide = {
+      title: `${tab.title} (current)`,
+      text: current,
+      editable: !tab.readOnly,
+    };
     const theirs: DiffSide = {
       title: other.title,
       text: normalizeNewlines(other.text),

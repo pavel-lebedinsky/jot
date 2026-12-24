@@ -1,10 +1,13 @@
 import type { DiskTracked } from "./disk";
+import type { FileVersion } from "./types";
 
 /** Metadata of one open tab. Text lives in the editor, not here. */
 export interface Tab extends DiskTracked {
   readonly id: string;
   path: string | null;
   dirty: boolean;
+  /** An old version of a file: read-only, with no `path` of its own. */
+  readonly version: FileVersion | null;
 }
 
 export type TabPatch = Partial<Omit<Tab, "id">>;
@@ -14,6 +17,7 @@ export interface NewTab {
   path: string | null;
   dirty: boolean;
   diskModified?: number | null;
+  version?: FileVersion | null;
 }
 
 /** Ordered list of tabs plus which one is active. Pure state, no I/O. */
@@ -53,6 +57,7 @@ export class TabList {
       dirty: spec.dirty,
       diskModified: spec.diskModified ?? null,
       deleted: false,
+      version: spec.version ?? null,
     };
     this.tabs.push(tab);
     this.activeTabId ??= id;

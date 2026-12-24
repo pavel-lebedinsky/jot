@@ -16,6 +16,13 @@ const UNITS: [limit: number, seconds: number, name: string][] = [
   [Infinity, 31_536_000, "year"],
 ];
 
+/** Git's progress line cut to what fits the status bar: `Writing objects 45%`. */
+export function shortProgress(line: string): string {
+  const text = line.replace(/^remote: /, "");
+  const percent = /^([^:]+):\s+(\d+%)/.exec(text);
+  return percent ? `${percent[1]} ${percent[2]}` : text.replace(/,? done\.$/, "");
+}
+
 /** "3 days ago", given Unix seconds and the time now in milliseconds. */
 export function relativeTime(unixSeconds: number, nowMs: number): string {
   const elapsed = Math.max(0, Math.floor(nowMs / 1000 - unixSeconds));

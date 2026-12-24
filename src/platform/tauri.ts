@@ -71,6 +71,7 @@ export const tauriBackend: Backend = {
   gitPull: (folder) => invoke<string>("git_pull", { folder }),
   gitPush: (folder) => invoke<string>("git_push", { folder }),
   gitOutgoing: (folder) => invoke<string[]>("git_outgoing", { folder }),
+  gitAskpassReply: (id, answer) => invoke("git_askpass_reply", { id, answer }),
   gitCancel: (folder) => invoke("git_cancel", { folder }),
   gitLog: (folder, query: LogQuery) => invoke<GitCommit[]>("git_log", { folder, query }),
   gitCommitChanges: (folder, hash) => invoke<FileChange[]>("git_commit_changes", { folder, hash }),

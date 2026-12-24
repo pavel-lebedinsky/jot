@@ -13,6 +13,7 @@ mod ipc;
 mod launch;
 mod lifecycle;
 mod menu;
+mod prompts;
 mod recent;
 mod search;
 mod session;
@@ -29,6 +30,14 @@ use crate::{
 };
 #[cfg(unix)]
 use tauri::AppHandle;
+
+/// Answers Git's password question if Git started this process to ask it;
+/// returns the exit code. See `git::askpass`.
+pub fn run_askpass(args: &[String]) -> Option<i32> {
+    let address = std::env::var(git::askpass::ENV).ok();
+    git::askpass::is_question(args, address.as_deref())
+        .then(|| git::askpass::run_helper(&address.unwrap_or_default(), &args[1]))
+}
 
 /// Handles `jot …` command lines before the app starts; see `cli`. Returns
 /// an exit code if the process should end instead of opening windows.
@@ -53,6 +62,7 @@ pub fn run() {
         .manage(Lifecycle::default())
         .manage(LaunchQueue::default())
         .manage(ExternalRequests::default())
+        .manage(prompts::Prompts::default())
         .setup(|app| {
             let data_dir = app.path().app_data_dir()?;
             let session_dir = data_dir.join(SESSION_DIR);
@@ -99,6 +109,8 @@ pub fn run() {
                 WindowEvent::Destroyed => {
                     app.state::<WindowRegistry>().destroyed(window.label());
                     app.state::<ExternalRequests>()
+                        .window_closed(window.label());
+                    app.state::<prompts::Prompts>()
                         .window_closed(window.label());
                 }
                 _ => {}
@@ -155,6 +167,7 @@ pub fn run() {
             commands::git_relative_path,
             commands::git_blame,
             commands::git_cancel,
+            commands::git_askpass_reply,
             commands::compare_folders,
             commands::take_external_request,
             commands::finish_external_request,

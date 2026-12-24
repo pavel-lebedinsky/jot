@@ -1,7 +1,10 @@
 //! Reading history: the log, what a commit changed, old versions of files,
 //! and blame.
 
-use std::{collections::HashMap, path::Path};
+use std::{
+    collections::{HashMap, HashSet},
+    path::{Path, PathBuf},
+};
 
 use serde::{Deserialize, Serialize};
 
@@ -84,11 +87,134 @@ pub fn log(folder: &Path, query: &LogQuery) -> Result<Vec<Commit>> {
     let format = format!(
         "--format={RECORD}%H{FIELD}%P{FIELD}%an{FIELD}%ae{FIELD}%at{FIELD}%D{FIELD}%s{FIELD}%b{FIELD}"
     );
-    let mut git = Git::new(folder).args([
-        "log".to_owned(),
+    let filtered = [&query.text, &query.author]
+        .iter()
+        .any(|filter| filter.as_deref().is_some_and(|value| !value.is_empty()));
+    let paging = [
         format,
         format!("--skip={}", query.skip),
         format!("--max-count={}", query.limit.clamp(1, 1000)),
+    ];
+    let (git, top) = log_command(folder, query, &paging)?;
+    // The folder the history is read in: the repository's top for a path.
+    let git = git.in_dir(&top);
+    // A repository without commits has an empty history (not an error).
+    if !query.all && query.rev.is_none() && !exists(&top, "HEAD^{commit}") {
+        return Ok(Vec::new());
+    }
+    let mut commits = git.text().map(|output| parse_log(&output))?;
+    // A file's history is drawn as one line, whatever its parents.
+    let is_file = query
+        .path
+        .as_deref()
+        .is_some_and(|path| !Path::new(path).is_dir());
+    if filtered && !is_file && !commits.is_empty() {
+        join_filtered(folder, query, &mut commits)?;
+    }
+    Ok(commits)
+}
+
+/// Replaces each commit's parents with its nearest ancestors that pass the
+/// filters, so the branch tracks of a filtered log join up.
+fn join_filtered(folder: &Path, query: &LogQuery, commits: &mut [Commit]) -> Result<()> {
+    let unfiltered = LogQuery {
+        text: None,
+        author: None,
+        ..query.clone()
+    };
+    let topology = listing(folder, &unfiltered, "--format=%H %P")?;
+    let kept = listing(folder, query, "--format=%H")?;
+    let kept: HashSet<&str> = kept.lines().filter(|line| !line.is_empty()).collect();
+    let parents = nearest_kept(&topology, &kept);
+    for commit in commits {
+        commit.parents = parents.of(&commit.hash);
+    }
+    Ok(())
+}
+
+/// The whole (unpaged) history of `query`, one `format` line per commit.
+fn listing(folder: &Path, query: &LogQuery, format: &str) -> Result<String> {
+    let (git, top) = log_command(folder, query, &[format.to_owned()])?;
+    git.in_dir(&top).lossy()
+}
+
+/// For the commits of `topology` (`hash parent…` lines, children first), the
+/// kept commits each one leads to.
+struct Kept<'a> {
+    /// Position in the listing, and the parents among the kept commits.
+    nodes: HashMap<&'a str, (usize, Vec<&'a str>)>,
+}
+
+fn nearest_kept<'a>(topology: &'a str, kept: &HashSet<&str>) -> Kept<'a> {
+    let lines: Vec<&str> = topology.lines().filter(|line| !line.is_empty()).collect();
+    let mut nodes: HashMap<&str, (usize, Vec<&str>)> = HashMap::new();
+    // Parents are listed after their children: go from the oldest up.
+    for (position, line) in lines.iter().enumerate().rev() {
+        let mut hashes = line.split_whitespace();
+        let Some(hash) = hashes.next() else { continue };
+        let mut found: Vec<&str> = Vec::new();
+        for parent in hashes {
+            let through: &[&str] = if kept.contains(parent) {
+                std::slice::from_ref(&parent)
+            } else {
+                nodes.get(parent).map_or(&[], |(_, parents)| parents)
+            };
+            for &next in through {
+                if !found.contains(&next) {
+                    found.push(next);
+                }
+            }
+        }
+        nodes.insert(hash, (position, found));
+    }
+    Kept { nodes }
+}
+
+impl Kept<'_> {
+    /// The parents of `hash`, without those another of them already leads to.
+    fn of(&self, hash: &str) -> Vec<String> {
+        let Some((_, parents)) = self.nodes.get(hash) else {
+            return Vec::new();
+        };
+        parents
+            .iter()
+            .filter(|&&parent| !parents.iter().any(|&other| self.leads(other, parent)))
+            .map(|&parent| parent.to_owned())
+            .collect()
+    }
+
+    /// Whether `from` has `to` among its ancestors.
+    fn leads(&self, from: &str, to: &str) -> bool {
+        let position = |hash: &str| self.nodes.get(hash).map_or(usize::MAX, |node| node.0);
+        // An ancestor is listed later, so nothing beyond it needs a look.
+        let limit = position(to);
+        if position(from) >= limit {
+            return false;
+        }
+        let mut seen = HashSet::new();
+        let mut pending = vec![from];
+        while let Some(hash) = pending.pop() {
+            for &parent in self.nodes.get(hash).map_or(&[][..], |node| &node.1) {
+                if parent == to {
+                    return true;
+                }
+                if position(parent) < limit && seen.insert(parent) {
+                    pending.push(parent);
+                }
+            }
+        }
+        false
+    }
+}
+
+/// `git log` for `query`, printing what `output` asks for, and the folder to
+/// run it in.
+fn log_command<'a>(
+    folder: &'a Path,
+    query: &LogQuery,
+    output: &[String],
+) -> Result<(Git<'a>, PathBuf)> {
+    let mut git = Git::new(folder).arg("log").args(output).args([
         "--no-color".to_owned(),
         // Children before their parents, even when made in the same second.
         "--topo-order".to_owned(),
@@ -130,13 +256,7 @@ pub fn log(folder: &Path, query: &LogQuery) -> Result<Vec<Commit>> {
     if let Some(pathspec) = pathspec {
         git = git.paths([pathspec]);
     }
-    // The folder the history is read in: the repository's top for a path.
-    let git = git.in_dir(&top);
-    // A repository without commits has an empty history (not an error).
-    if !query.all && query.rev.is_none() && !exists(&top, "HEAD^{commit}") {
-        return Ok(Vec::new());
-    }
-    git.text().map(|output| parse_log(&output))
+    Ok((git, top))
 }
 
 /// Whether `object` (`main`, `HEAD^{commit}`, `HEAD~2:src/a.ts`) names
@@ -727,5 +847,61 @@ mod tests {
         assert_eq!(parsed.len(), 3);
         assert_eq!(parsed[1].old_path.as_deref(), Some("old name"));
         assert_eq!(parsed[1].path, "new name");
+    }
+
+    #[test]
+    fn a_filtered_log_joins_each_commit_to_its_nearest_match() {
+        let dir = repo();
+        let root = dir.path();
+        let commit = |name: &str, message: &str| {
+            std::fs::write(root.join(name), message).unwrap();
+            commit_all(root, message);
+        };
+        commit("a", "keep one");
+        commit("a", "skip two");
+        run(root, &["switch", "-qc", "side"]).unwrap();
+        commit("b", "keep side");
+        run(root, &["switch", "-q", "main"]).unwrap();
+        commit("c", "skip three");
+        run(
+            root,
+            &["merge", "-q", "--no-ff", "-m", "keep merge", "side"],
+        )
+        .unwrap();
+        commit("a", "skip four");
+        commit("a", "keep top");
+
+        let found = log(
+            root,
+            &LogQuery {
+                text: Some("keep".into()),
+                limit: 100,
+                ..LogQuery::default()
+            },
+        )
+        .unwrap();
+        let subject = |hash: &str| {
+            found
+                .iter()
+                .find(|commit| commit.hash == hash)
+                .map(|commit| commit.subject.clone())
+                .unwrap()
+        };
+        let parents: Vec<(String, Vec<String>)> = found
+            .iter()
+            .map(|c| {
+                let parents = c.parents.iter().map(|hash| subject(hash)).collect();
+                (c.subject.clone(), parents)
+            })
+            .collect();
+        let expect = |name: &str, list: &[&str]| {
+            let got = &parents.iter().find(|(s, _)| s == name).unwrap().1;
+            assert_eq!(got, list, "{name}");
+        };
+        expect("keep top", &["keep merge"]);
+        // Both sides lead to "keep one", but the side already does.
+        expect("keep merge", &["keep side"]);
+        expect("keep side", &["keep one"]);
+        expect("keep one", &[]);
     }
 }

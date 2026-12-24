@@ -29,6 +29,11 @@ export const TITLE_SCAN = 4096;
  * A saved tab is named after its file. An unsaved one is named after the first
  * line of its text that is not blank, cut to 20 characters with "..." when longer.
  */
+/** The title of a tab showing `path` as of commit `rev`: `name @ 1a2b3c4`. */
+export function versionTitle(path: string, rev: string): string {
+  return `${basename(path)} @ ${/^[0-9a-f]{40,64}$/.test(rev) ? rev.slice(0, 7) : rev}`;
+}
+
 export function tabTitle(path: string | null, text = ""): string {
   if (path !== null) return basename(path);
   const trimmed = firstNonBlankLine(text);

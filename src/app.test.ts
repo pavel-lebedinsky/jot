@@ -46,6 +46,68 @@ describe("App", () => {
     for (const path of paths) await app.openPath(path);
   }
 
+  describe("old versions", () => {
+    const version = { root: "/p", rev: "a".repeat(40), path: "src/a.ts" };
+
+    it("opens a read-only tab once, named after the file and commit", async () => {
+      await app.start();
+      app.openVersion(version, "then");
+      const id = activeId();
+      app.openVersion(version, "then");
+      expect(titles()).toEqual(["a.ts @ aaaaaaa"]);
+      expect(editor.readOnly.has(id)).toBe(true);
+      expect(app.activeTab).toMatchObject({ path: null, readOnly: true });
+      expect(app.isBlank).toBe(false);
+    });
+
+    it("is not saved over, but can be saved as a copy", async () => {
+      await app.start();
+      app.openVersion(version, "then");
+      expect(await app.save()).toBe(false);
+      expect(dialogs.pickSavePath).not.toHaveBeenCalled();
+
+      dialogs.pickSavePath.mockResolvedValue("/p/copy.ts");
+      expect(await app.saveAs()).toBe(true);
+      expect(backend.files.get("/p/copy.ts")?.content).toBe("then");
+      expect(titles()).toEqual(["a.ts @ aaaaaaa", "copy.ts"]);
+    });
+
+    it("is kept in the session and restored read-only", async () => {
+      await app.start();
+      app.openVersion(version, "then");
+      await app.flush();
+      expect(backend.manifests.at(-1)?.tabs[0]).toMatchObject({ path: null, version });
+
+      backend.session = {
+        tabs: [
+          {
+            id: "old",
+            path: null,
+            content: "then",
+            dirty: false,
+            diskModified: null,
+            selection: null,
+            scrollAnchor: null,
+            version,
+          },
+        ],
+        activeTabId: "old",
+        workspace: { ...backend.session.workspace, folder: "/p" },
+      };
+      editor.readOnly.clear();
+      await new App({
+        backend,
+        dialogs,
+        editor,
+        tabBar: { render: (tabs, active) => (rendered = { tabs, activeId: active }) },
+        statusBar: { render: () => {} },
+        window: { setTitle: () => {} },
+      }).start();
+      expect(titles()).toEqual(["a.ts @ aaaaaaa"]);
+      expect(editor.readOnly.has("old")).toBe(true);
+    });
+  });
+
   describe("unsaved tab titles", () => {
     it("follow the first line of text, and redraw the tabs only when they change", async () => {
       await app.start();

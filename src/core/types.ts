@@ -15,12 +15,22 @@ export interface ViewState {
   scrollAnchor: number | null;
 }
 
+/** An old version of a file, shown in a read-only tab: `path` as of commit `rev`. */
+export interface FileVersion {
+  root: string;
+  rev: string;
+  /** Relative to the repository's `root`. */
+  path: string;
+}
+
 export interface TabRecord extends ViewState {
   id: string;
   path: string | null;
   dirty: boolean;
   /** File modification time (ms) the tab's text was last in sync with. */
   diskModified: number | null;
+  /** Set for a read-only tab; its text is read from Git again on restore. */
+  version?: FileVersion | null;
 }
 
 export type SidebarView = "files" | "search" | "commit";
@@ -48,6 +58,7 @@ export interface Manifest {
 }
 
 export interface RestoredTab extends ViewState {
+  version?: FileVersion | null;
   id: string;
   path: string | null;
   content: string;

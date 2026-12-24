@@ -1,12 +1,17 @@
 // Fetch, pull and push: one at a time, with progress shown and a way to cancel.
 
-import { hasConflicts, isRejectedPush } from "./core/githistory";
+import { hasConflicts, isRejectedPush, shortProgress } from "./core/githistory";
 import { errorMessage } from "./core/text";
 import type { GitStatus } from "./core/types";
 import type { Backend, Dialogs } from "./ports";
+import type { PickerPort } from "./workspace";
 
 export interface RemoteDeps {
-  backend: Pick<Backend, "gitFetch" | "gitPull" | "gitPush" | "gitOutgoing" | "gitCancel">;
+  backend: Pick<
+    Backend,
+    "gitFetch" | "gitPull" | "gitPush" | "gitOutgoing" | "gitCancel" | "gitAskpassReply"
+  >;
+  picker: Pick<PickerPort, "ask">;
   dialogs: Pick<Dialogs, "confirm" | "showError" | "showInfo">;
   status(): GitStatus | null;
   refresh(): Promise<void>;
@@ -76,6 +81,22 @@ export class Remote {
     const pulled = await this.operate("Pulling…", (dir) => this.deps.backend.gitPull(dir));
     if (pulled.kind === "ok")
       await this.operate("Pushing…", (dir) => this.deps.backend.gitPush(dir));
+  }
+
+  /** Shows a progress line Git reported for the running operation. */
+  showProgress(line: string): void {
+    if (this.running !== null) {
+      this.deps.view.setProgress(`${this.running} ${shortProgress(line)}`);
+    }
+  }
+
+  /** Asks the user what Git asks for (a user name or password). */
+  async askpass(question: { id: number; prompt: string }): Promise<void> {
+    const answer = await this.deps.picker.ask({
+      placeholder: question.prompt.replace(/:\s*$/, ""),
+      secret: !question.prompt.startsWith("Username"),
+    });
+    await this.deps.backend.gitAskpassReply(question.id, answer);
   }
 
   /** Stops the running fetch, pull or push. */

@@ -5,9 +5,10 @@
 import { diskStatus } from "./core/disk";
 import { SessionPersister } from "./core/persister";
 import { type Tab, TabList, type TabPatch } from "./core/tabs";
-import { basename, errorMessage, TITLE_SCAN, tabTitle } from "./core/text";
+import { basename, errorMessage, TITLE_SCAN, tabTitle, versionTitle } from "./core/text";
 import {
   DEFAULT_WORKSPACE,
+  type FileVersion,
   MANIFEST_VERSION,
   type Manifest,
   type RestoredSession,
@@ -42,6 +43,8 @@ export interface OpenTab {
   id: string;
   title: string;
   path: string | null;
+  /** Set for a tab showing an old version of a file. */
+  readOnly?: true;
 }
 
 export const DEFAULT_PERSIST_DELAY_MS = 300;
@@ -88,17 +91,23 @@ export class App {
     // A folder window with nothing open shows a hint, not an empty Untitled tab.
     const folderWindow = session.workspace.folder !== null;
     for (const tab of session.tabs) {
-      if (folderWindow && tab.path === null && !tab.dirty && tab.content === "") continue;
+      const version = tab.version ?? null;
+      if (folderWindow && tab.path === null && !version && !tab.dirty && tab.content === "")
+        continue;
       this.tabs.add({
         id: tab.id,
         path: tab.path,
         dirty: tab.dirty,
         diskModified: tab.diskModified,
+        version,
       });
-      this.deps.editor.open(tab.id, tab.content, fileName(tab.path), {
-        selection: tab.selection,
-        scrollAnchor: tab.scrollAnchor,
-      });
+      this.deps.editor.open(
+        tab.id,
+        tab.content,
+        fileName(version?.path ?? tab.path),
+        { selection: tab.selection, scrollAnchor: tab.scrollAnchor },
+        version !== null,
+      );
     }
     this.workspaceState = session.workspace;
     const restoredActive =
@@ -138,7 +147,11 @@ export class App {
     return (
       this.workspaceState.folder === null &&
       this.tabs.all.every(
-        (tab) => tab.path === null && !tab.dirty && this.deps.editor.getText(tab.id) === "",
+        (tab) =>
+          tab.path === null &&
+          !tab.version &&
+          !tab.dirty &&
+          this.deps.editor.getText(tab.id) === "",
       )
     );
   }
@@ -151,7 +164,7 @@ export class App {
 
   get activeTab(): OpenTab | null {
     const tab = this.tabs.active;
-    return tab ? { id: tab.id, title: this.titleOf(tab), path: tab.path } : null;
+    return tab ? this.describe(tab) : null;
   }
 
   /** Whether the file open at `path` has edits that are not saved. */
@@ -165,11 +178,30 @@ export class App {
   }
 
   get openTabs(): OpenTab[] {
-    return this.tabs.all.map((tab) => ({ id: tab.id, title: this.titleOf(tab), path: tab.path }));
+    return this.tabs.all.map((tab) => this.describe(tab));
   }
 
   newTab(): void {
     this.addTab(null, "", null);
+  }
+
+  /** Shows an old version of a file in a read-only tab, opening it once. */
+  openVersion(version: FileVersion, content: string): void {
+    const existing = this.tabs.all.find(
+      (tab) =>
+        tab.version?.root === version.root &&
+        tab.version.rev === version.rev &&
+        tab.version.path === version.path,
+    );
+    if (existing) {
+      this.activate(existing.id);
+      return;
+    }
+    const replaceable = this.blankActiveTab();
+    const tab = this.tabs.add({ path: null, dirty: false, version });
+    this.deps.editor.open(tab.id, content, fileName(version.path), null, true);
+    this.activate(tab.id);
+    if (replaceable) this.removeTab(replaceable);
   }
 
   selectTab(id: string): void {
@@ -228,7 +260,7 @@ export class App {
   /** Saves the active tab; returns whether it was written. */
   async save(id = this.tabs.activeId): Promise<boolean> {
     const tab = id === null ? undefined : this.tabs.get(id);
-    if (!tab) return false;
+    if (!tab || tab.version) return false;
     if (tab.path === null) return this.saveAs(tab.id);
     return this.writeTab(tab.id, tab.path);
   }
@@ -238,7 +270,21 @@ export class App {
     if (!tab) return false;
     const path = await this.deps.dialogs.pickSavePath(tab.path);
     if (path === null) return false;
+    // An old version stays as it is: the copy opens in a tab of its own.
+    if (tab.version) return this.saveCopy(tab.id, path);
     return this.writeTab(tab.id, path);
+  }
+
+  private async saveCopy(id: string, path: string): Promise<boolean> {
+    try {
+      await this.deps.backend.writeFile(path, this.deps.editor.getText(id));
+    } catch (error) {
+      this.reportError(error);
+      return false;
+    }
+    for (const listener of this.savedListeners) listener(path);
+    await this.openPath(path);
+    return true;
   }
 
   /** Saves every tab with unsaved changes that has a file. */
@@ -381,7 +427,13 @@ export class App {
     this.render();
   }
 
+  private describe(tab: Readonly<Tab>): OpenTab {
+    const described = { id: tab.id, title: this.titleOf(tab), path: tab.path };
+    return tab.version ? { ...described, readOnly: true } : described;
+  }
+
   private titleOf(tab: Tab): string {
+    if (tab.version) return versionTitle(tab.version.path, tab.version.rev);
     if (tab.path !== null) return tabTitle(tab.path);
     return tabTitle(null, this.deps.editor.getTextStart(tab.id, TITLE_SCAN));
   }
@@ -417,6 +469,7 @@ export class App {
     const blank =
       tab !== undefined &&
       tab.path === null &&
+      !tab.version &&
       !tab.dirty &&
       this.deps.editor.getText(tab.id) === "";
     return blank ? tab.id : null;
@@ -432,6 +485,7 @@ export class App {
         path: tab.path,
         dirty: tab.dirty,
         diskModified: tab.diskModified,
+        ...(tab.version && { version: tab.version }),
         ...this.deps.editor.getViewState(tab.id),
       })),
     };
@@ -447,8 +501,7 @@ export class App {
       this.tabs.all.map((tab) => ({
         id: tab.id,
         title: this.shownTitles.get(tab.id) ?? this.titleOf(tab),
-        tooltip:
-          tab.path === null ? tabTitle(null) : `${tab.path}${tab.deleted ? " (deleted)" : ""}`,
+        tooltip: tooltipOf(tab),
         dirty: tab.dirty,
         deleted: tab.deleted,
       })),
@@ -475,6 +528,12 @@ export class App {
   private reportError(error: unknown): void {
     void this.deps.dialogs.showError(errorMessage(error));
   }
+}
+
+function tooltipOf(tab: Readonly<Tab>): string {
+  if (tab.version) return `${tab.version.path} at ${tab.version.rev} (read-only)`;
+  if (tab.path === null) return tabTitle(null);
+  return `${tab.path}${tab.deleted ? " (deleted)" : ""}`;
 }
 
 function fileName(path: string | null): string | null {

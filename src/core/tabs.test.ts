@@ -27,6 +27,7 @@ describe("TabList", () => {
       dirty: true,
       diskModified: null,
       deleted: false,
+      version: null,
     });
     expect(() => tabs.add({ id: "restored", path: null, dirty: false })).toThrow(/duplicate/);
   });

@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { GitStatus } from "./core/types";
 import { Remote } from "./remote";
-import { FakeBackend, fakeDialogs, type FakeDialogs } from "./testing/fakes";
+import { FakeBackend, fakeDialogs, type FakeDialogs, FakePicker } from "./testing/fakes";
 
 const status = (upstream: string | null = "origin/main"): GitStatus => ({
   root: "/p",
@@ -20,10 +20,12 @@ describe("Remote", () => {
   let refresh: ReturnType<typeof vi.fn<() => Promise<void>>>;
   let checkDisk: ReturnType<typeof vi.fn<() => Promise<void>>>;
   let remote: Remote;
+  let picker: FakePicker;
 
   beforeEach(() => {
     backend = new FakeBackend();
     dialogs = fakeDialogs();
+    picker = new FakePicker();
     current = status();
     progress = [];
     refresh = vi.fn(() => Promise.resolve());
@@ -31,6 +33,7 @@ describe("Remote", () => {
     remote = new Remote({
       backend,
       dialogs,
+      picker,
       status: () => current,
       refresh,
       checkDisk,
@@ -43,6 +46,40 @@ describe("Remote", () => {
     expect(backend.gitFetch).toHaveBeenCalledWith("/p");
     expect(progress).toEqual(["Fetching…", null]);
     expect(refresh).toHaveBeenCalled();
+  });
+
+  it("shows Git's progress beside what is running", async () => {
+    backend.gitFetch.mockImplementation(() => {
+      remote.showProgress("remote: Counting objects:  45% (9/20)");
+      remote.showProgress("Total 3 (delta 0), done.");
+      return Promise.resolve("");
+    });
+    await remote.fetch();
+    expect(progress).toEqual([
+      "Fetching…",
+      "Fetching… Counting objects 45%",
+      "Fetching… Total 3 (delta 0)",
+      null,
+    ]);
+    // A line that arrives after the end is not shown.
+    remote.showProgress("Writing objects: 1%");
+    expect(progress).toHaveLength(4);
+  });
+
+  it("asks for a password with the typing hidden, and passes it on", async () => {
+    picker.typed = ["me", "s3cret"];
+    await remote.askpass({ id: 1, prompt: "Username for 'https://host': " });
+    await remote.askpass({ id: 2, prompt: "Password for 'https://me@host': " });
+    expect(picker.secrets).toEqual(["Password for 'https://me@host'"]);
+    expect(backend.gitAskpassReply.mock.calls).toEqual([
+      [1, "me"],
+      [2, "s3cret"],
+    ]);
+  });
+
+  it("declines when the password box is dismissed", async () => {
+    await remote.askpass({ id: 3, prompt: "Password for 'https://host': " });
+    expect(backend.gitAskpassReply).toHaveBeenCalledWith(3, null);
   });
 
   it("pulls and reloads open files", async () => {

@@ -61,3 +61,17 @@ export function onSettingsChanged(handler: () => void): Promise<UnlistenFn> {
     if (sender !== current.label) handler();
   });
 }
+
+/** A line of progress from the running fetch, pull or push. */
+export function onGitProgress(handler: (line: string) => void): Promise<UnlistenFn> {
+  return current.listen<string>("git-progress", ({ payload }) => handler(payload));
+}
+
+/** Git needs a user name or password; answer with `gitAskpassReply`. */
+export function onGitAskpass(
+  handler: (question: { id: number; prompt: string }) => void,
+): Promise<UnlistenFn> {
+  return current.listen<{ id: number; prompt: string }>("git-askpass", ({ payload }) =>
+    handler(payload),
+  );
+}

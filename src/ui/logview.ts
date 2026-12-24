@@ -138,7 +138,7 @@ export function showLog(
       who.textContent = row.author;
       const when = element("span", "log-age");
       when.textContent = row.age;
-      if (row.graph !== null) element_.append(graphElement(row.graph));
+      element_.append(graphElement(row.graph));
       element_.append(subject, who, when);
       return element_;
     }

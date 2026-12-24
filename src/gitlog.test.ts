@@ -60,6 +60,7 @@ describe("GitLog", () => {
     actions = {
       showChange: vi.fn(() => Promise.resolve()),
       compareWithLocal: vi.fn(() => Promise.resolve()),
+      openVersion: vi.fn(() => Promise.resolve()),
       openLocal: vi.fn(() => Promise.resolve()),
       showHistory: vi.fn(() => Promise.resolve()),
       refresh: vi.fn(() => Promise.resolve()),
@@ -267,8 +268,8 @@ describe("GitLog", () => {
       ]);
       const log = create({ scope: "file", path: "/p/src/b.ts", title: "" });
       await log.start();
-      expect(log.model.rows.map((row) => row.graph?.width)).toEqual([1, 1]);
-      expect(log.model.rows[1]?.graph?.lines).toEqual([{ kind: "in", from: 0, to: 0, color: 0 }]);
+      expect(log.model.rows.map((row) => row.graph.width)).toEqual([1, 1]);
+      expect(log.model.rows[1]?.graph.lines).toEqual([{ kind: "in", from: 0, to: 0, color: 0 }]);
     });
 
     it("opens the file's change on double-click", async () => {
@@ -305,19 +306,19 @@ describe("GitLog", () => {
       ]);
       const log = create();
       await log.start();
-      expect(log.model.rows.map((row) => row.graph?.column)).toEqual([0, 0, 1, 0]);
-      expect(log.model.rows[0]?.graph?.merge).toBe(true);
+      expect(log.model.rows.map((row) => row.graph.column)).toEqual([0, 0, 1, 0]);
+      expect(log.model.rows[0]?.graph.merge).toBe(true);
     });
 
-    it("draws no tracks while filtering by text or author", async () => {
+    it("keeps the tracks while filtering by text or author", async () => {
       const log = create();
       await log.start();
       await log.setFilter({ text: "fix" });
-      expect(log.model.rows.every((row) => row.graph === null)).toBe(true);
+      expect(log.model.rows.every((row) => row.graph.width > 0)).toBe(true);
       await log.setFilter({ text: "", author: "Ann" });
-      expect(log.model.rows.every((row) => row.graph === null)).toBe(true);
+      expect(log.model.rows.every((row) => row.graph.width > 0)).toBe(true);
       await log.setFilter({ author: "" });
-      expect(log.model.rows.every((row) => row.graph !== null)).toBe(true);
+      expect(log.model.rows.every((row) => row.graph.width > 0)).toBe(true);
     });
 
     it("confirms a copy until the next action", async () => {
@@ -416,6 +417,7 @@ describe("GitLog", () => {
       expect(items.map((item) => item.label)).toEqual([
         "Show Diff",
         "Compare with Local",
+        "Open This Version",
         "Open Local File",
         "Show History for File",
         "Copy Path",
@@ -424,8 +426,13 @@ describe("GitLog", () => {
       items[1]?.action();
       items[2]?.action();
       items[3]?.action();
+      items[4]?.action();
       expect(actions.showChange).toHaveBeenCalled();
       expect(actions.compareWithLocal).toHaveBeenCalled();
+      expect(actions.openVersion).toHaveBeenCalledWith(
+        expect.objectContaining({ hash: hash(3) }),
+        "src/b.ts",
+      );
       expect(actions.openLocal).toHaveBeenCalledWith("src/b.ts");
       expect(actions.showHistory).toHaveBeenCalledWith("src/b.ts");
     });
@@ -439,6 +446,7 @@ describe("GitLog", () => {
         items.map((item) => [item.label, "enabled" in item ? item.enabled : true]),
       );
       expect(enabled["Compare with Local"]).toBe(false);
+      expect(enabled["Open This Version"]).toBe(false);
       expect(enabled["Open Local File"]).toBe(false);
     });
   });

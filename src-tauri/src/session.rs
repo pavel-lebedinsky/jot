@@ -21,6 +21,7 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 
+use crate::git;
 use crate::{
     error::{AppError, IoResultExt, Result},
     files,
@@ -54,6 +55,9 @@ pub struct TabRecord {
     /// changes made by other programs, even while Jot was closed.
     #[serde(default)]
     pub disk_modified: Option<u64>,
+    /// Set for a read-only tab; its text is read from Git again on restore.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<FileVersion>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -63,6 +67,16 @@ pub enum SidebarView {
     Files,
     Search,
     Commit,
+}
+
+/// An old version of a file shown in a read-only tab: `path` (relative to the
+/// repository `root`) as of the commit `rev`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FileVersion {
+    pub root: PathBuf,
+    pub rev: String,
+    pub path: String,
 }
 
 /// The open folder and how the sidebar looked.
@@ -107,7 +121,10 @@ impl Manifest {
     /// unsaved text (an untitled tab without changes is empty).
     pub fn is_blank(&self) -> bool {
         self.workspace.folder.is_none()
-            && self.tabs.iter().all(|tab| tab.path.is_none() && !tab.dirty)
+            && self
+                .tabs
+                .iter()
+                .all(|tab| tab.path.is_none() && !tab.dirty && tab.version.is_none())
     }
 }
 
@@ -121,6 +138,7 @@ pub struct RestoredTab {
     pub selection: Option<Selection>,
     pub scroll_anchor: Option<usize>,
     pub disk_modified: Option<u64>,
+    pub version: Option<FileVersion>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
@@ -220,6 +238,30 @@ impl SessionStore {
         } else {
             None
         };
+        if let Some(version) = tab.version {
+            let content = match git::history::show_file(&version.root, &version.rev, &version.path)
+            {
+                Ok(Some(content)) => content,
+                Ok(None) => {
+                    log::warn!("skipping tab: {} is not in {}", version.path, version.rev);
+                    return None;
+                }
+                Err(err) => {
+                    log::warn!("skipping tab: {err}");
+                    return None;
+                }
+            };
+            return Some(RestoredTab {
+                id: tab.id,
+                path: None,
+                content,
+                dirty: false,
+                selection: tab.selection,
+                scroll_anchor: tab.scroll_anchor,
+                disk_modified: None,
+                version: Some(version),
+            });
+        }
         // A dirty tab keeps the file time its edits started from, so a
         // change made while Jot was closed is still noticed.
         let (content, dirty, disk_modified) = match (buffered, &tab.path) {
@@ -241,6 +283,7 @@ impl SessionStore {
             selection: tab.selection,
             scroll_anchor: tab.scroll_anchor,
             disk_modified,
+            version: None,
         })
     }
 
@@ -263,6 +306,7 @@ impl SessionStore {
                     selection: None,
                     scroll_anchor: None,
                     disk_modified: None,
+                    version: None,
                 })
             })
             .collect();
@@ -394,6 +438,7 @@ mod tests {
             selection: None,
             scroll_anchor: None,
             disk_modified: None,
+            version: None,
         }
     }
 
@@ -648,5 +693,39 @@ mod tests {
 
         assert!(store.restore().tabs.is_empty());
         assert!(!store.manifest_path().exists());
+    }
+
+    #[test]
+    fn an_old_version_tab_is_read_from_git_again() {
+        let repo = git::testing::repo();
+        fs::write(repo.path().join("a.txt"), "old\n").unwrap();
+        git::testing::commit_all(repo.path(), "one");
+        fs::write(repo.path().join("a.txt"), "new\n").unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let store = SessionStore::new(dir.path());
+        let record = |id: &str, path: &str| TabRecord {
+            id: id.into(),
+            path: None,
+            dirty: false,
+            selection: None,
+            scroll_anchor: None,
+            disk_modified: None,
+            version: Some(FileVersion {
+                root: repo.path().to_path_buf(),
+                rev: "HEAD".into(),
+                path: path.into(),
+            }),
+        };
+        let manifest = Manifest {
+            tabs: vec![record("1", "a.txt"), record("2", "gone.txt")],
+            ..Manifest::empty(None)
+        };
+        assert!(!manifest.is_blank());
+        store.save_manifest(&manifest).unwrap();
+
+        let restored = store.restore();
+        assert_eq!(restored.tabs.len(), 1, "a version that is gone is dropped");
+        assert_eq!(restored.tabs[0].content, "old\n");
+        assert_eq!(restored.tabs[0].version, manifest.tabs[0].version);
     }
 }

@@ -47,6 +47,7 @@ describe("History", () => {
   let versions: ReturnType<typeof vi.fn>;
   let showLog: ReturnType<typeof vi.fn<(session: LogSession) => Promise<void>>>;
   let opened: string[];
+  let shownVersions: unknown[];
   let refreshed: boolean[];
   let copied: string[];
   let history: History;
@@ -62,6 +63,7 @@ describe("History", () => {
     versions = vi.fn(() => Promise.resolve());
     showLog = vi.fn(() => Promise.resolve());
     opened = [];
+    shownVersions = [];
     refreshed = [];
     copied = [];
     history = new History({
@@ -74,7 +76,45 @@ describe("History", () => {
       activePath: () => activePath,
       now: () => NOW,
       openFile: (path) => Promise.resolve(void opened.push(path)),
+      openVersion: (version, content) => void shownVersions.push({ version, content }),
       refresh: () => Promise.resolve(void refreshed.push(true)),
+    });
+  });
+
+  describe("Open This Version", () => {
+    /** The log's file menu entry for a file a commit changed. */
+    const openThisVersion = async () => {
+      backend.gitLog.mockResolvedValue([commit(1)]);
+      backend.gitCommitChanges.mockResolvedValue([change("src/a.ts")]);
+      await history.repositoryLog();
+      const session = showLog.mock.calls[0]?.[0];
+      if (!session) throw new Error("no log was shown");
+      await session.start();
+      const hash = session.model.rows[0]?.hash ?? "";
+      await session.select(hash);
+      const item = session
+        .fileMenu(hash, "src/a.ts")
+        .find((entry) => "label" in entry && entry.label === "Open This Version");
+      if (!item || !("action" in item)) throw new Error("no Open This Version");
+      item.action();
+      await new Promise((resolve) => setTimeout(resolve));
+      return hash;
+    };
+
+    it("reads the file at that commit and shows it", async () => {
+      backend.gitShowFile.mockResolvedValue("then\n");
+      const hash = await openThisVersion();
+      expect(backend.gitShowFile).toHaveBeenCalledWith("/p", hash, "src/a.ts");
+      expect(shownVersions).toEqual([
+        { version: { root: "/p", rev: hash, path: "src/a.ts" }, content: "then\n" },
+      ]);
+    });
+
+    it("says so when the file is not there", async () => {
+      backend.gitShowFile.mockResolvedValue(null);
+      await openThisVersion();
+      expect(shownVersions).toEqual([]);
+      expect(dialogs.showInfo).toHaveBeenCalled();
     });
   });
 

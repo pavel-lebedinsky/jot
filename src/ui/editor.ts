@@ -98,6 +98,7 @@ interface Doc {
   /** Text offset of the first visible line while the tab is in the background. */
   scrollAnchor: number | null;
   languageName: string | null;
+  readOnly: boolean;
 }
 
 /** Marks changes that came from disk rather than from the user. */
@@ -236,8 +237,27 @@ export class EditorHost implements EditorPort, SettingsTarget {
 
   // ---------------------------------------------------------------- tabs --
 
-  open(id: string, content: string, fileName: string | null, view: ViewState | null): void {
-    let state = EditorState.create({ doc: content, extensions: this.extensionsFor(id) });
+  open(
+    id: string,
+    content: string,
+    fileName: string | null,
+    view: ViewState | null,
+    readOnly = false,
+  ): void {
+    let state = EditorState.create({
+      doc: content,
+      extensions: [
+        this.extensionsFor(id),
+        // Still focusable, so the text can be selected, searched and copied.
+        readOnly
+          ? [
+              EditorState.readOnly.of(true),
+              EditorView.editable.of(false),
+              EditorView.contentAttributes.of({ tabindex: "0" }),
+            ]
+          : [],
+      ],
+    });
     const clamp = (pos: number) => Math.max(0, Math.min(pos, state.doc.length));
     const selection = view?.selection ?? null;
     if (selection !== null) {
@@ -251,6 +271,7 @@ export class EditorHost implements EditorPort, SettingsTarget {
       lineEnding: detectLineEnding(content),
       scrollAnchor: scrollAnchor === null ? null : clamp(scrollAnchor),
       languageName: null,
+      readOnly,
     });
     void this.loadLanguage(id, fileName);
   }
@@ -300,6 +321,7 @@ export class EditorHost implements EditorPort, SettingsTarget {
 
   replaceText(id: string, content: string): void {
     const doc = this.doc(id);
+    if (doc.readOnly) return;
     doc.lineEnding = detectLineEnding(content);
     const change = diffRange(this.stateOf(id).doc.toString(), normalizeNewlines(content));
     if (change === null) return;
@@ -341,6 +363,7 @@ export class EditorHost implements EditorPort, SettingsTarget {
 
   /** Changes a tab's text as the user would, marking it unsaved. */
   private userEdit(id: string, changes: ChangeSpec): void {
+    if (this.doc(id).readOnly) return;
     if (id === this.activeId) {
       this.view.dispatch({ changes, userEvent: "input.compare" });
       return;

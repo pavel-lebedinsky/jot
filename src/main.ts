@@ -17,6 +17,8 @@ import { createCommandHandlers } from "./handlers";
 import {
   announceSettingsChanged,
   onDropPaths,
+  onGitAskpass,
+  onGitProgress,
   onFlushRequested,
   onMenuAction,
   onOpenPaths,
@@ -226,6 +228,7 @@ async function main(): Promise<void> {
   const remote = new Remote({
     backend,
     dialogs,
+    picker,
     status: () => repo.status,
     refresh: () => git.refresh(),
     checkDisk: () => app.checkDisk(),
@@ -240,6 +243,7 @@ async function main(): Promise<void> {
     status: () => repo.status,
     activePath: () => app.activePath,
     now: () => Date.now(),
+    openVersion: (version, content) => app.openVersion(version, content),
     openFile: (path) => app.openPath(path),
     refresh: () => git.refresh(),
   });
@@ -281,6 +285,8 @@ async function main(): Promise<void> {
       .catch((error: unknown) => console.error("cannot save the session", error))
       .finally(() => void backend.windowFlushed());
   });
+  await onGitProgress((line) => remote.showProgress(line));
+  await onGitAskpass((question) => void remote.askpass(question));
   await onMenuAction((id) => void handlers[id]());
   await onSettingsChanged(() => void preferences.reload());
 

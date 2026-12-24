@@ -410,13 +410,18 @@ What shipped differs from the plan above in these ways:
 - **Log**: its own full-width view over the editor (a table of commits, with the selected
   commit's files and message below), opened by Show Log…, Show File History… and the context
   menus' history entries. It is not a bottom or sidebar panel. Branch tracks are drawn beside
-  the commits (one SVG per row, laid out in `core/loggraph.ts`), except while filtering by text
-  or author, as JetBrains does; a file's history (followed across renames) is one track.
+  the commits (one SVG per row, laid out in `core/loggraph.ts`); while filtering by text or
+  author each commit is joined to its nearest matching ancestors (`history.rs`). A file's
+  history (followed across renames) is one track.
   Rows are plain DOM, loaded 100 at a time, not virtualized.
-- **Revision tabs**: not done. "Open This Version" is replaced by Compare with Current, which
-  shows the old text read-only beside the live file.
-- **Fetch/Pull/Push progress**: a status-bar text with click-to-cancel, not Git's progress
-  lines. Cancel stops the operation of that window's repository only.
+- **Revision tabs**: opened from a commit's file in the log ("Open This Version"), not from
+  a file-history menu of their own. The session keeps the commit and path, and reads the text
+  from Git again.
+- **Fetch/Pull/Push progress**: the latest progress line in the status bar, with
+  click-to-cancel. Cancel stops the operation of that window's repository only.
+- **Passwords**: Jot's own binary is `GIT_ASKPASS` (`git/askpass.rs`); it asks the window over
+  a loopback connection proved by a one-time token. A user's own `GIT_ASKPASS` or
+  `core.askPass` is left in place. SSH passphrases are not asked for.
 - **Git menu**: always present, not only in repositories (the native menu is not per window).
 - **Blame**: refreshed 600 ms after typing stops by running `git blame --contents -` again;
   there is no size cut-off yet.

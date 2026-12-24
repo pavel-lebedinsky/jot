@@ -12,6 +12,7 @@ use std::{
 use serde::Serialize;
 use tauri::{AppHandle, Manager, State, WebviewWindow};
 
+use crate::prompts::{self, Prompts};
 use crate::{
     dircompare,
     error::{AppError, IoResultExt, Result},
@@ -345,18 +346,27 @@ pub async fn git_stash_apply(folder: PathBuf, index: usize, pop: bool) -> Result
 }
 
 #[tauri::command]
-pub async fn git_fetch(folder: PathBuf) -> Result<String> {
-    blocking(move || git::branches::fetch(&folder)).await
+pub async fn git_fetch(window: WebviewWindow, folder: PathBuf) -> Result<String> {
+    let watch = prompts::watch(&window);
+    blocking(move || git::branches::fetch(&folder, watch)).await
 }
 
 #[tauri::command]
-pub async fn git_pull(folder: PathBuf) -> Result<String> {
-    blocking(move || git::branches::pull(&folder)).await
+pub async fn git_pull(window: WebviewWindow, folder: PathBuf) -> Result<String> {
+    let watch = prompts::watch(&window);
+    blocking(move || git::branches::pull(&folder, watch)).await
 }
 
 #[tauri::command]
-pub async fn git_push(folder: PathBuf) -> Result<String> {
-    blocking(move || git::branches::push(&folder)).await
+pub async fn git_push(window: WebviewWindow, folder: PathBuf) -> Result<String> {
+    let watch = prompts::watch(&window);
+    blocking(move || git::branches::push(&folder, watch)).await
+}
+
+/// The user's answer to a password question; `None` declines.
+#[tauri::command]
+pub fn git_askpass_reply(prompts: State<'_, Prompts>, id: u64, answer: Option<String>) {
+    prompts.reply(id, answer);
 }
 
 #[tauri::command]

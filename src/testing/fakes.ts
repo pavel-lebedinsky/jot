@@ -87,6 +87,9 @@ export class FakeBackend implements Backend {
   gitPull = vi.fn<(folder: string) => Promise<string>>(() => Promise.resolve(""));
   gitPush = vi.fn<(folder: string) => Promise<string>>(() => Promise.resolve(""));
   gitOutgoing = vi.fn<(folder: string) => Promise<string[]>>(() => Promise.resolve([]));
+  gitAskpassReply = vi.fn<(id: number, answer: string | null) => Promise<void>>(() =>
+    Promise.resolve(),
+  );
   gitCancel = vi.fn<(folder: string) => Promise<void>>(() => Promise.resolve());
   gitLog = vi.fn<(folder: string, query: LogQuery) => Promise<GitCommit[]>>(() =>
     Promise.resolve([]),
@@ -195,7 +198,17 @@ export class FakeEditor implements EditorPort {
   /** Wired to App.onTextChanged by the test. */
   onChange: (id: string) => void = () => {};
 
-  open(id: string, content: string, fileName: string | null, view: ViewState | null): void {
+  /** The tabs opened read-only. */
+  readonly readOnly = new Set<string>();
+
+  open(
+    id: string,
+    content: string,
+    fileName: string | null,
+    view: ViewState | null,
+    readOnly = false,
+  ): void {
+    if (readOnly) this.readOnly.add(id);
     this.texts.set(id, content);
     this.fileNames.set(id, fileName);
     this.views.set(id, view ?? { selection: { anchor: 0, head: 0 }, scrollAnchor: 0 });
@@ -321,7 +334,15 @@ export class FakePicker implements PickerPort {
     return Promise.resolve(answer(options.items) as T | null);
   }
 
-  ask(options: { placeholder: string; initial?: string }): Promise<string | null> {
+  /** The prompts that asked for hidden input. */
+  readonly secrets: string[] = [];
+
+  ask(options: {
+    placeholder: string;
+    initial?: string;
+    secret?: boolean;
+  }): Promise<string | null> {
+    if (options.secret) this.secrets.push(options.placeholder);
     this.prompts.push(options.placeholder);
     return Promise.resolve(this.typed.shift() ?? null);
   }

@@ -6,7 +6,7 @@ import type { Compare } from "./compare";
 import { GitLog, type LogOptions } from "./gitlog";
 import { changeLabel, changeStatusName, orderBranches, shortHash } from "./core/githistory";
 import { basename, errorMessage, joinPath } from "./core/text";
-import type { FileChange, GitCommit, GitStatus } from "./core/types";
+import type { FileChange, FileVersion, GitCommit, GitStatus } from "./core/types";
 import type { Backend, Clipboard, Dialogs } from "./ports";
 import type { PickerPort } from "./workspace";
 
@@ -31,6 +31,8 @@ export interface HistoryDeps {
   now(): number;
   /** Opens a file in a tab. */
   openFile(path: string): Promise<void>;
+  /** Shows an old version of a file in a read-only tab. */
+  openVersion(version: FileVersion, content: string): void;
   /** Reads the Git status again. */
   refresh(): Promise<void>;
 }
@@ -151,6 +153,7 @@ export class History {
           showChange: (commit, change) => this.showChange(root, commit, change.path, change),
           compareWithLocal: (commit, change) =>
             this.versionVsCurrent(root, commit.hash, change.path, joinPath(root, change.path)),
+          openVersion: (commit, path) => this.openVersion(root, commit.hash, path),
           openLocal: (path) => this.deps.openFile(joinPath(root, path)),
           showHistory: (path) => this.pathHistory(joinPath(root, path), "file"),
           refresh: () => this.deps.refresh(),
@@ -159,6 +162,20 @@ export class History {
       options,
     );
     await this.deps.compare.showLog(session);
+  }
+
+  /** `path` as of the commit `rev`, in a read-only tab. */
+  private async openVersion(root: string, rev: string, path: string): Promise<void> {
+    try {
+      const text = await this.deps.backend.gitShowFile(root, rev, path);
+      if (text === null) {
+        void this.deps.dialogs.showInfo(`${basename(path)} does not exist at ${shortRev(rev)}.`);
+        return;
+      }
+      this.deps.openVersion({ root, rev, path }, text);
+    } catch (error) {
+      void this.deps.dialogs.showError(errorMessage(error));
+    }
   }
 
   private pickChange(changes: FileChange[], placeholder: string): Promise<FileChange | null> {

@@ -77,7 +77,8 @@ export interface Backend {
   gitPush(folder: string): Promise<string>;
   /** Subjects of the commits a push would send. */
   gitOutgoing(folder: string): Promise<string[]>;
-  /** Stops the running fetch, pull or push. */
+  /** Answers a password question of a fetch, pull or push; `null` declines. */
+  gitAskpassReply(id: number, answer: string | null): Promise<void>;
   /** Stops the fetch, pull or push running in `folder`. */
   gitCancel(folder: string): Promise<void>;
   gitLog(folder: string, query: LogQuery): Promise<GitCommit[]>;
@@ -165,7 +166,13 @@ export interface StatusInfo {
 }
 
 export interface EditorPort {
-  open(id: string, content: string, fileName: string | null, view: ViewState | null): void;
+  open(
+    id: string,
+    content: string,
+    fileName: string | null,
+    view: ViewState | null,
+    readOnly?: boolean,
+  ): void;
   show(id: string): void;
   close(id: string): void;
   getText(id: string): string;

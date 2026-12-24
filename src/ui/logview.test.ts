@@ -65,6 +65,7 @@ describe("the Git log view", () => {
     actions = {
       showChange: vi.fn(() => Promise.resolve()),
       compareWithLocal: vi.fn(() => Promise.resolve()),
+      openVersion: vi.fn(() => Promise.resolve()),
       openLocal: vi.fn(() => Promise.resolve()),
       showHistory: vi.fn(() => Promise.resolve()),
       refresh: vi.fn(() => Promise.resolve()),
@@ -109,10 +110,10 @@ describe("the Git log view", () => {
     expect(graphs[0]?.getAttribute("height")).toBe("24");
   });
 
-  it("draws no tracks while filtering", async () => {
+  it("keeps the graph while filtering", async () => {
     await open();
     await session.setFilter({ text: "Commit" });
-    expect(host.querySelector("svg.log-graph")).toBeNull();
+    expect(host.querySelector("svg.log-graph")).not.toBeNull();
   });
 
   it("keeps the scroll position while more commits load", async () => {

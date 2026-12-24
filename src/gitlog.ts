@@ -35,6 +35,8 @@ export interface LogActions {
   /** The file as of a commit against the working tree. */
   compareWithLocal(commit: GitCommit, change: FileChange): Promise<void>;
   /** Opens the working-tree file in a tab (root-relative path). */
+  /** Opens `path` as of `commit` in a read-only tab. */
+  openVersion(commit: GitCommit, path: string): Promise<void>;
   openLocal(path: string): Promise<void>;
   /** Shows the history of a file (root-relative path), over this view. */
   showHistory(path: string): Promise<void>;
@@ -53,7 +55,7 @@ export interface LogRow {
   when: string;
   refs: RefLabel[];
   /** The branch tracks on this row; `null` when they cannot be drawn (filtered by text or author). */
-  graph: GraphRow | null;
+  graph: GraphRow;
 }
 
 export interface LogFileRow {
@@ -316,6 +318,11 @@ export class GitLog implements LogSession {
       },
       { separator: true },
       {
+        label: "Open This Version",
+        enabled: exists,
+        action: () => void this.deps.actions.openVersion(commit, row.path),
+      },
+      {
         label: "Open Local File",
         enabled: exists,
         action: () => void this.deps.actions.openLocal(row.path),
@@ -392,18 +399,16 @@ export class GitLog implements LogSession {
       age: relativeTime(commit.date, now),
       when: new Date(commit.date * 1000).toLocaleString(),
       refs: describeRefs(commit.refs, this.remotes),
-      graph: graph?.[index] ?? null,
+      graph: graph[index] as GraphRow,
     }));
   }
 
   /**
-   * The branch tracks of the commits loaded. Filtering by text or author
-   * leaves gaps Git does not bridge, so there are none then. A file's history
-   * is followed across renames as one line; elsewhere the parents tell.
+   * The branch tracks of the commits loaded. A file's history is followed
+   * across renames as one line; elsewhere the parents tell (under a filter,
+   * each commit's nearest ancestors that pass it).
    */
-  private graph(): GraphRow[] | null {
-    const { text, author } = this.model.filter;
-    if (text.trim() !== "" || author.trim() !== "") return null;
+  private graph(): GraphRow[] {
     return layoutGraph(this.options.scope === "file" ? linearParents(this.commits) : this.commits);
   }
 
