@@ -390,7 +390,7 @@ error with a non-zero exit code.
 | `scripts/doctor.sh`       | Checks the environment: OS build tools, Node 22+, Rust with clippy and rustfmt, installed packages, versions in sync. Prints a fix for each problem.                                                                                                                                             |
 | `scripts/setup.sh`        | Installs npm packages exactly as locked, the Rust components and crates, then runs `doctor.sh`. `--install-rust` installs Rust if it is missing; `--update` upgrades dependencies and rewrites the lock files.                                                                                   |
 | `scripts/dev.sh`          | Runs the app in development mode: hot-reloaded frontend, backend rebuilt on change. Arguments after `--` go to `tauri dev`.                                                                                                                                                                      |
-| `scripts/check.sh`        | Runs everything CI runs and prints a summary: type-check, ESLint, Prettier and rustfmt, frontend tests, clippy, Rust tests, shellcheck. `--fix` applies automatic fixes first, `--skip-rust` skips the Rust checks, `--fail-fast` stops at the first failure.                                    |
+| `scripts/check.sh`        | Runs everything CI runs and prints a summary: type-check, ESLint, Prettier and rustfmt, frontend tests, clippy, Rust tests, shellcheck, layout checks in WebKit. `--fix` applies automatic fixes first, `--skip-rust` skips the Rust checks, `--fail-fast` stops at the first failure.           |
 | `scripts/build.sh`        | Builds the optimized app for local use (`Jot.app` on macOS). `--debug` for a faster unoptimized build, `--target <triple>` to cross-compile.                                                                                                                                                     |
 | `scripts/run.sh`          | Runs the built app, building it first if needed. `--rebuild`, `--debug`, and `--foreground` (attach to the terminal and show log output).                                                                                                                                                        |
 | `scripts/package.sh`      | Runs the checks, then builds installers into `release/<version>/` with a `SHA256SUMS` file: `.dmg` and a zipped `.app` on macOS, `.deb`/`.rpm`/`.AppImage` on Linux, `.msi`/`.exe` on Windows. `--universal` builds one macOS app for Apple Silicon and Intel; `--skip-checks` skips the checks. |
@@ -437,6 +437,10 @@ The scripts above cover everything, but the underlying npm scripts also work: `n
 (dev mode), `npm test`, `npm run test:watch`, `npm run lint`, `npm run typecheck`,
 `npm run format`, `npm run rust:test`, `npm run rust:lint`, and `npm run check` (runs
 `scripts/check.sh`).
+
+**Layout checks** (`ui-checks/`) run the real interface in Playwright's WebKit, with only the
+Tauri backend faked, and measure where things are. Install the browser once with
+`npx playwright install webkit`; `npm run ui` runs them alone.
 
 ## Architecture
 

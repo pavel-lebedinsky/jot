@@ -5,7 +5,7 @@ import globals from "globals";
 import tseslint from "typescript-eslint";
 
 export default defineConfig(
-  { ignores: ["dist/", "src-tauri/", "node_modules/"] },
+  { ignores: ["dist/", "src-tauri/", "node_modules/", "ui-checks/results/"] },
   js.configs.recommended,
   tseslint.configs.strictTypeChecked,
   {

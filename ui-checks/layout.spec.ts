@@ -1,0 +1,105 @@
+// What happy-dom cannot see: where things are once a page is laid out.
+
+import { expect, type Locator, type Page, test } from "@playwright/test";
+
+import type { Scenario, ScenarioTab } from "./scenario";
+
+const lines = (line: string) => Array.from({ length: 200 }, (_, i) => `${line} ${i}`).join("\n");
+
+const TABS = {
+  text: { path: "/a.txt", content: lines("some text on line") },
+  hex: { path: "/a.bin", content: "\0\x01ABCD".repeat(500), encoding: "binary" },
+  live: { path: "/a.md", content: lines("- item"), markdownMode: "live" },
+  preview: { path: "/b.md", content: lines("Paragraph\n"), markdownMode: "preview" },
+} satisfies Record<string, ScenarioTab>;
+const SIZES = [
+  { width: 900, height: 500 },
+  { width: 600, height: 400 },
+];
+/** Bars stacked over and under the document. */
+const BARS = ["#tabs", "#markdownbar", ".hex-toolbar", "#status"];
+
+async function open(page: Page, scenario: Scenario): Promise<Error[]> {
+  const errors: Error[] = [];
+  page.on("pageerror", (error) => errors.push(error));
+  await page.addInitScript((given) => (window.scenario = given), scenario);
+  await page.goto("/");
+  await expect(page.locator("#status .status-views")).toBeVisible();
+  return errors;
+}
+
+async function box(locator: Locator) {
+  const found = await locator.boundingBox();
+  if (!found) throw new Error(`not on screen: ${String(locator)}`);
+  return { ...found, right: found.x + found.width, bottom: found.y + found.height };
+}
+
+async function expectInWindow(page: Page, selector: string): Promise<void> {
+  const window = page.viewportSize() ?? { width: 0, height: 0 };
+  const found = await box(page.locator(selector));
+  expect(found.y, `${selector} top`).toBeGreaterThanOrEqual(0);
+  expect(found.bottom, `${selector} bottom`).toBeLessThanOrEqual(window.height);
+}
+
+async function expectStacked(page: Page): Promise<void> {
+  const shown: { selector: string; y: number; bottom: number }[] = [];
+  for (const selector of BARS) {
+    const bar = page.locator(selector);
+    if (await bar.isVisible()) shown.push({ selector, ...(await box(bar)) });
+  }
+  shown.sort((a, b) => a.y - b.y);
+  shown.reduce((above, bar) => {
+    expect(bar.y, `${bar.selector} under ${above.selector}`).toBeGreaterThanOrEqual(
+      above.bottom - 0.5,
+    );
+    return bar;
+  });
+}
+
+for (const theme of ["light", "dark"] as const) {
+  for (const size of SIZES) {
+    for (const [mode, tab] of Object.entries(TABS)) {
+      test(`${mode}, ${theme}, ${size.width}×${size.height}: everything is in the window`, async ({
+        page,
+      }) => {
+        await page.setViewportSize(size);
+        const errors = await open(page, { theme, tabs: [tab] });
+        await expectInWindow(page, "#tabs");
+        await expectInWindow(page, "#status");
+        await expectStacked(page);
+        expect(errors).toEqual([]);
+      });
+    }
+  }
+}
+
+test("the hex view takes exactly the text editor's place", async ({ page }) => {
+  await open(page, { theme: "light", tabs: [TABS.hex] });
+  const host = await box(page.locator("#editor"));
+  const hex = await box(page.locator(".hex-view"));
+  expect([hex.y, hex.bottom]).toEqual([host.y, host.bottom]);
+  await expect(page.locator("#editor > .cm-editor")).toBeHidden();
+});
+
+test("Text and Hex in the status bar switch and keep it on screen", async ({ page }) => {
+  await open(page, { theme: "light", tabs: [TABS.text] });
+  for (const [button, shown] of [
+    ["Hex", ".hex-view"],
+    ["Text", "#editor > .cm-editor"],
+  ] as const) {
+    await page.locator(".status-views").getByRole("button", { name: button }).click();
+    await expect(page.locator(shown)).toBeVisible();
+    await expectInWindow(page, "#status");
+  }
+});
+
+test("the find panel and the minimap keep clear of each other", async ({ page }) => {
+  await open(page, { theme: "light", tabs: [TABS.text] });
+  await page.evaluate(() => window.menu("find"));
+  const panel = await box(page.locator(".find-panel"));
+  const map = await box(page.locator(".cm-minimap"));
+  const host = await box(page.locator("#editor"));
+  expect(panel.y).toBeGreaterThanOrEqual(host.y);
+  expect(panel.bottom).toBeLessThanOrEqual(host.bottom);
+  expect(panel.y >= map.bottom - 0.5 || panel.bottom <= map.y + 0.5).toBe(true);
+});

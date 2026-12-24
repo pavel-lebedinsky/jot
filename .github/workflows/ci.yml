@@ -45,6 +45,9 @@ jobs:
           workspaces: src-tauri -> target.noindex
 
       - run: scripts/setup.sh
+      # The layout checks; check.sh skips them where the browser is missing.
+      - if: runner.os == 'macOS'
+        run: npx playwright install webkit
       # The Rust build embeds the frontend, so build it first.
       - run: npm run build
       - run: scripts/check.sh

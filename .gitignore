@@ -24,6 +24,9 @@ dist-ssr
 *.sln
 *.sw?
 
+# Screenshots of failed UI checks
+ui-checks/results
+
 # Packages from scripts/package.sh
 release
 
